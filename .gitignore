@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+server.js
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+# Firebase / credentials
+service-account*.json
+firebase-adminsdk*.json
+*.pem
+*.key
+
+# Local tooling
+.firebase/

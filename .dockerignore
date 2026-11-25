@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server.js
+coverage/
+.git/
+.env*
+!.env.example
+*.log
+.DS_Store

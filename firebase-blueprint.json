@@ -1,0 +1,537 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Non-PII public profile visible to authenticated community members.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "profile_image": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["user_id", "name", "city", "created_at", "updated_at"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Owner-isolated PII and notification preferences.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "notification_preferences": {
+          "type": "object",
+          "description": "Alert subscription preferences and AQI alert threshold."
+        },
+        "safety_preferences": {
+          "type": "object",
+          "description": "Optional Phase 2 user-controlled activity, commute, and household sensitivity preferences for tailored safety guidance."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["user_id", "email", "notification_preferences", "updated_at"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Per-user index of joined family and community groups.",
+      "type": "object",
+      "properties": {
+        "community_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "community_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "membership_status": {
+          "type": "string",
+          "enum": ["active", "invited", "left"]
+        },
+        "location_sharing_enabled": {
+          "type": "boolean"
+        },
+        "joined_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["community_id", "community_name", "membership_status", "location_sharing_enabled", "joined_at"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Private family or neighborhood safety group.",
+      "type": "object",
+      "properties": {
+        "community_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "community_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "created_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "invite_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "member_ids": {
+          "type": "array",
+          "description": "Bounded list of up to 25 member UIDs."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["community_id", "community_name", "created_by", "invite_code", "member_ids", "created_at"]
+    },
+    "CommunityMember": {
+      "title": "CommunityMember",
+      "description": "Membership record and explicit location-sharing consent inside a community.",
+      "type": "object",
+      "properties": {
+        "community_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "member_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "member_city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "membership_status": {
+          "type": "string",
+          "enum": ["active", "left"]
+        },
+        "location_sharing_enabled": {
+          "type": "boolean"
+        },
+        "joined_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["community_id", "user_id", "member_name", "member_city", "role", "membership_status", "location_sharing_enabled", "joined_at", "updated_at"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Exact-match invitation code lookup mapping to a private community.",
+      "type": "object",
+      "properties": {
+        "invite_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "community_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "community_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "created_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["invite_code", "community_id", "community_name", "created_by", "created_at"]
+    },
+    "UserLocation": {
+      "title": "UserLocation",
+      "description": "Current user location strictly restricted to owner and explicitly authorized community viewers when sharing is active.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "sharing_status": {
+          "type": "string",
+          "enum": ["off", "active"]
+        },
+        "authorized_viewer_ids": {
+          "type": "array",
+          "description": "Bounded list of up to 50 authorized group member UIDs when sharing_status is active."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["user_id", "display_name", "latitude", "longitude", "sharing_status", "authorized_viewer_ids", "timestamp"]
+    },
+    "AirQualityReading": {
+      "title": "AirQualityReading",
+      "description": "Environmental air quality reading snapshot for a monitored location.",
+      "type": "object",
+      "properties": {
+        "location_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "location_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "AQI": {
+          "type": "number"
+        },
+        "PM2_5": {
+          "type": "number"
+        },
+        "PM10": {
+          "type": "number"
+        },
+        "NO2": {
+          "type": "number"
+        },
+        "SO2": {
+          "type": "number"
+        },
+        "CO": {
+          "type": "number"
+        },
+        "O3": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["location_id", "location_name", "AQI", "source", "timestamp"]
+    },
+    "AirQualitySnapshot": {
+      "title": "AirQualitySnapshot",
+      "description": "Immutable time-series environmental air quality snapshot for 24-hour trend tracking.",
+      "type": "object",
+      "properties": {
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "location_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "location_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "AQI": {
+          "type": "number"
+        },
+        "PM2_5": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["snapshot_id", "location_id", "location_name", "AQI", "PM2_5", "source", "timestamp"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-scoped pollution alert or community safety notification.",
+      "type": "object",
+      "properties": {
+        "notification_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "notification_type": {
+          "type": "string",
+          "enum": ["high_aqi", "severe_warning", "hotspot_nearby", "community_report", "forecast_warning", "pm25_spike", "low_visibility"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "ai_explanation": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "location_name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "aqi_value": {
+          "type": "number"
+        },
+        "aqi_scale": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pollutant_summary": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reading_timestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "precautions": {
+          "type": "array",
+          "description": "Bounded list of up to 5 actionable safety precautions."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "moderate", "high", "severe"]
+        },
+        "alert_signature": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "read_status": {
+          "type": "string",
+          "enum": ["unread", "read"]
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["notification_id", "user_id", "notification_type", "title", "message", "read_status", "timestamp"]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "Community-submitted pollution incident report scoped to group members.",
+      "type": "object",
+      "properties": {
+        "report_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "community_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "author_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "author_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "location_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["moderate", "high", "severe"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "visible_to_uids": {
+          "type": "array",
+          "description": "Bounded list of up to 25 community member UIDs authorized to view this report."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["report_id", "community_id", "author_id", "author_name", "location_name", "latitude", "longitude", "severity", "description", "visible_to_uids", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public non-PII user display profile."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-only PII (email) and notification settings."
+    },
+    "/users/{userId}/memberships/{communityId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Owner-scoped index of communities the user belongs to."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Private family or community safety group."
+    },
+    "/communities/{communityId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/CommunityMember" },
+      "description": "Member details and location-sharing consent per group."
+    },
+    "/inviteCodes/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Exact-match invitation code lookup mapping."
+    },
+    "/locations/{userId}": {
+      "schema": { "$ref": "#/entities/UserLocation" },
+      "description": "Latest user coordinates accessible only when sharing_status is active and requester is in authorized_viewer_ids."
+    },
+    "/airQuality/{locationId}": {
+      "schema": { "$ref": "#/entities/AirQualityReading" },
+      "description": "Server-persisted environmental air quality readings (read-only to verified clients; client writes denied)."
+    },
+    "/airQuality/{locationId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/AirQualitySnapshot" },
+      "description": "Server-persisted immutable 24-hour PM2.5 trend snapshots (read-only to verified clients; client writes denied)."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped pollution alerts and warnings."
+    },
+    "/communityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommunityReport" },
+      "description": "Group-scoped community pollution reports."
+    }
+  }
+}

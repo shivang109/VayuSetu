@@ -1,0 +1,6 @@
+{
+  "name": "VayuSetu",
+  "description": "Environmental monitoring and consent-based community safety platform for navigating winter smog across Delhi NCR, Uttar Pradesh, and Northern India.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

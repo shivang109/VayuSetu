@@ -1,0 +1,565 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitive Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isUidSlotValid(listVal, idx) {
+      return listVal.size() <= idx || isValidId(listVal[idx]);
+    }
+
+    function isUidBlock5(listVal, base) {
+      return isUidSlotValid(listVal, base)
+        && isUidSlotValid(listVal, base + 1)
+        && isUidSlotValid(listVal, base + 2)
+        && isUidSlotValid(listVal, base + 3)
+        && isUidSlotValid(listVal, base + 4);
+    }
+
+    function isValidUidList25(listVal) {
+      return listVal is list
+        && listVal.size() <= 25
+        && isUidBlock5(listVal, 0)
+        && isUidBlock5(listVal, 5)
+        && isUidBlock5(listVal, 10)
+        && isUidBlock5(listVal, 15)
+        && isUidBlock5(listVal, 20);
+    }
+
+    function isValidUidList50(listVal) {
+      return listVal is list
+        && listVal.size() <= 50
+        && isValidUidList25(listVal)
+        && isUidBlock5(listVal, 25)
+        && isUidBlock5(listVal, 30)
+        && isUidBlock5(listVal, 35)
+        && isUidBlock5(listVal, 40)
+        && isUidBlock5(listVal, 45);
+    }
+
+    function isStringSlotValid(listVal, idx) {
+      return listVal.size() <= idx
+        || (listVal[idx] is string && listVal[idx].size() >= 1 && listVal[idx].size() <= 240);
+    }
+
+    function isValidPrecautionList(listVal) {
+      return listVal is list
+        && listVal.size() <= 5
+        && isStringSlotValid(listVal, 0)
+        && isStringSlotValid(listVal, 1)
+        && isStringSlotValid(listVal, 2)
+        && isStringSlotValid(listVal, 3)
+        && isStringSlotValid(listVal, 4);
+    }
+
+    function isValidLatLng(lat, lng) {
+      return (lat is float || lat is int) && lat >= -90 && lat <= 90
+        && (lng is float || lng is int) && lng >= -180 && lng <= 180;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['user_id', 'name', 'city', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['user_id', 'name', 'profile_image', 'city', 'created_at', 'updated_at'])
+        && data.user_id == userId
+        && isValidId(data.user_id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && (!('profile_image' in data) || (data.profile_image is string && data.profile_image.size() <= 500))
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidNotificationPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['high_aqi', 'severe_warning', 'hotspot_nearby', 'community_report', 'aqi_threshold'])
+        && prefs.keys().hasOnly(['high_aqi', 'severe_warning', 'hotspot_nearby', 'community_report', 'aqi_threshold'])
+        && prefs.high_aqi is bool
+        && prefs.severe_warning is bool
+        && prefs.hotspot_nearby is bool
+        && prefs.community_report is bool
+        && (prefs.aqi_threshold is int || prefs.aqi_threshold is float)
+        && prefs.aqi_threshold >= 50 && prefs.aqi_threshold <= 500;
+    }
+
+    function isValidSafetyPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['commute_mode', 'outdoor_exposure_window', 'household_profile', 'preferred_activity', 'forecast_alerts', 'visibility_alerts'])
+        && prefs.keys().hasOnly(['commute_mode', 'outdoor_exposure_window', 'household_profile', 'preferred_activity', 'forecast_alerts', 'visibility_alerts'])
+        && prefs.commute_mode in ['walking', 'two_wheeler', 'car', 'public_transit', 'remote']
+        && prefs.outdoor_exposure_window in ['minimal', 'moderate', 'extended']
+        && prefs.household_profile in ['general', 'children_elderly', 'extra_caution']
+        && prefs.preferred_activity in ['indoors', 'light_walk', 'exercise', 'commute']
+        && prefs.forecast_alerts is bool
+        && prefs.visibility_alerts is bool;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['user_id', 'email', 'notification_preferences', 'updated_at'])
+        && data.keys().hasOnly(['user_id', 'email', 'notification_preferences', 'safety_preferences', 'updated_at'])
+        && data.user_id == userId
+        && isValidId(data.user_id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isValidNotificationPrefs(data.notification_preferences)
+        && (!('safety_preferences' in data) || isValidSafetyPrefs(data.safety_preferences))
+        && data.updated_at is timestamp;
+    }
+
+    function isValidUserMembership(data, communityId) {
+      return data.keys().hasAll(['community_id', 'community_name', 'membership_status', 'location_sharing_enabled', 'joined_at'])
+        && data.keys().hasOnly(['community_id', 'community_name', 'membership_status', 'location_sharing_enabled', 'joined_at'])
+        && data.community_id == communityId
+        && isValidId(data.community_id)
+        && data.community_name is string && data.community_name.size() >= 2 && data.community_name.size() <= 80
+        && data.membership_status in ['active', 'invited', 'left']
+        && data.location_sharing_enabled is bool
+        && data.joined_at is timestamp;
+    }
+
+    function isValidCommunity(data, communityId) {
+      return data.keys().hasAll(['community_id', 'community_name', 'created_by', 'invite_code', 'member_ids', 'created_at'])
+        && data.keys().hasOnly(['community_id', 'community_name', 'created_by', 'invite_code', 'member_ids', 'created_at'])
+        && data.community_id == communityId
+        && isValidId(data.community_id)
+        && data.community_name is string && data.community_name.size() >= 2 && data.community_name.size() <= 80
+        && isValidId(data.created_by)
+        && isValidInviteCode(data.invite_code)
+        && isValidUidList25(data.member_ids)
+        && data.member_ids.size() >= 1
+        && data.created_at is timestamp;
+    }
+
+    function isValidCommunityMember(data, communityId, memberId) {
+      return data.keys().hasAll(['community_id', 'user_id', 'member_name', 'member_city', 'role', 'membership_status', 'location_sharing_enabled', 'joined_at', 'updated_at'])
+        && data.keys().hasOnly(['community_id', 'user_id', 'member_name', 'member_city', 'role', 'membership_status', 'location_sharing_enabled', 'joined_at', 'updated_at'])
+        && data.community_id == communityId
+        && data.user_id == memberId
+        && isValidId(data.community_id)
+        && isValidId(data.user_id)
+        && data.member_name is string && data.member_name.size() >= 1 && data.member_name.size() <= 80
+        && data.member_city is string && data.member_city.size() >= 1 && data.member_city.size() <= 80
+        && data.role in ['admin', 'member']
+        && data.membership_status in ['active', 'left']
+        && data.location_sharing_enabled is bool
+        && data.joined_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidInviteCodeDoc(data, code) {
+      return data.keys().hasAll(['invite_code', 'community_id', 'community_name', 'created_by', 'created_at'])
+        && data.keys().hasOnly(['invite_code', 'community_id', 'community_name', 'created_by', 'created_at'])
+        && data.invite_code == code
+        && isValidInviteCode(data.invite_code)
+        && isValidId(data.community_id)
+        && data.community_name is string && data.community_name.size() >= 2 && data.community_name.size() <= 80
+        && isValidId(data.created_by)
+        && data.created_at is timestamp;
+    }
+
+    function isValidUserLocation(data, userId) {
+      return data.keys().hasAll(['user_id', 'display_name', 'latitude', 'longitude', 'sharing_status', 'authorized_viewer_ids', 'timestamp'])
+        && data.keys().hasOnly(['user_id', 'display_name', 'latitude', 'longitude', 'sharing_status', 'authorized_viewer_ids', 'timestamp'])
+        && data.user_id == userId
+        && isValidId(data.user_id)
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 80
+        && isValidLatLng(data.latitude, data.longitude)
+        && data.sharing_status in ['off', 'active']
+        && isValidUidList50(data.authorized_viewer_ids)
+        && (data.sharing_status == 'active' || data.authorized_viewer_ids.size() == 0)
+        && data.timestamp is timestamp;
+    }
+
+    function isValidCommunitySharedLocation(data, communityId, userId) {
+      return data.keys().hasAll(['community_id', 'user_id', 'display_name', 'latitude', 'longitude', 'sharing_status', 'authorized_viewer_ids', 'timestamp'])
+        && data.keys().hasOnly(['community_id', 'user_id', 'display_name', 'latitude', 'longitude', 'sharing_status', 'authorized_viewer_ids', 'timestamp'])
+        && data.community_id == communityId
+        && data.user_id == userId
+        && isValidId(data.community_id)
+        && isValidId(data.user_id)
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 80
+        && isValidLatLng(data.latitude, data.longitude)
+        && data.sharing_status == 'active'
+        && isValidUidList25(data.authorized_viewer_ids)
+        && data.timestamp is timestamp;
+    }
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasAll(['notification_id', 'user_id', 'notification_type', 'title', 'message', 'read_status', 'timestamp'])
+        && data.keys().hasOnly([
+          'notification_id',
+          'user_id',
+          'notification_type',
+          'title',
+          'message',
+          'ai_explanation',
+          'location_name',
+          'aqi_value',
+          'aqi_scale',
+          'pollutant_summary',
+          'provider',
+          'reading_timestamp',
+          'precautions',
+          'severity',
+          'alert_signature',
+          'read_status',
+          'timestamp'
+        ])
+        && data.notification_id == notificationId
+        && isValidId(data.notification_id)
+        && isValidId(data.user_id)
+        && data.notification_type in ['high_aqi', 'severe_warning', 'hotspot_nearby', 'community_report', 'forecast_warning', 'pm25_spike', 'low_visibility']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && (!('ai_explanation' in data) || (data.ai_explanation is string && data.ai_explanation.size() <= 600))
+        && (!('location_name' in data) || (data.location_name is string && data.location_name.size() <= 120))
+        && (!('aqi_value' in data) || (data.aqi_value is int || data.aqi_value is float))
+        && (!('aqi_scale' in data) || (data.aqi_scale is string && data.aqi_scale.size() <= 80))
+        && (!('pollutant_summary' in data) || (data.pollutant_summary is string && data.pollutant_summary.size() <= 180))
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 120))
+        && (!('reading_timestamp' in data) || (data.reading_timestamp is string && data.reading_timestamp.size() <= 64))
+        && (!('precautions' in data) || isValidPrecautionList(data.precautions))
+        && (!('severity' in data) || data.severity in ['info', 'moderate', 'high', 'severe'])
+        && (!('alert_signature' in data) || (data.alert_signature is string && data.alert_signature.size() <= 120))
+        && data.read_status in ['unread', 'read']
+        && data.timestamp is timestamp;
+    }
+
+    function isValidCommunityReport(data, reportId) {
+      return data.keys().hasAll(['report_id', 'community_id', 'author_id', 'author_name', 'location_name', 'latitude', 'longitude', 'severity', 'description', 'visible_to_uids', 'timestamp'])
+        && data.keys().hasOnly(['report_id', 'community_id', 'author_id', 'author_name', 'location_name', 'latitude', 'longitude', 'severity', 'description', 'visible_to_uids', 'timestamp'])
+        && data.report_id == reportId
+        && isValidId(data.report_id)
+        && isValidId(data.community_id)
+        && isValidId(data.author_id)
+        && data.author_name is string && data.author_name.size() >= 1 && data.author_name.size() <= 80
+        && data.location_name is string && data.location_name.size() >= 1 && data.location_name.size() <= 120
+        && isValidLatLng(data.latitude, data.longitude)
+        && data.severity in ['moderate', 'high', 'severe']
+        && data.description is string && data.description.size() >= 3 && data.description.size() <= 300
+        && isValidUidList25(data.visible_to_uids)
+        && data.visible_to_uids.size() >= 1
+        && data.timestamp is timestamp;
+    }
+
+    function isActiveCommunityMember(communityId, userId) {
+      return exists(/databases/$(database)/documents/communities/$(communityId))
+        && userId in get(/databases/$(database)/documents/communities/$(communityId)).data.member_ids
+        && exists(/databases/$(database)/documents/communities/$(communityId)/members/$(userId))
+        && get(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.membership_status == 'active';
+    }
+
+    function isCommunityMember(communityId) {
+      return isVerifiedUser() && isActiveCommunityMember(communityId, request.auth.uid);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().created_at == existing().created_at
+        && incoming().user_id == existing().user_id
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'profile_image', 'city', 'updated_at']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && docId == 'profile';
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && docId == 'profile'
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().updated_at == request.time;
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && docId == 'profile'
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().user_id == existing().user_id
+          && incoming().updated_at == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'notification_preferences', 'safety_preferences', 'updated_at']);
+        allow delete: if false;
+      }
+
+      match /memberships/{communityId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(communityId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(communityId)
+          && isValidUserMembership(incoming(), communityId)
+          && incoming().joined_at == request.time
+          && existsAfter(/databases/$(database)/documents/communities/$(communityId))
+          && userId in getAfter(/databases/$(database)/documents/communities/$(communityId)).data.member_ids
+          && existsAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId))
+          && getAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.community_id == communityId
+          && getAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.user_id == userId
+          && getAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.membership_status == 'active'
+          && getAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.location_sharing_enabled == incoming().location_sharing_enabled;
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(communityId)
+          && isValidUserMembership(incoming(), communityId)
+          && exists(/databases/$(database)/documents/communities/$(communityId))
+          && userId in get(/databases/$(database)/documents/communities/$(communityId)).data.member_ids
+          && exists(/databases/$(database)/documents/communities/$(communityId)/members/$(userId))
+          && getAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.membership_status == incoming().membership_status
+          && getAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.location_sharing_enabled == incoming().location_sharing_enabled
+          && incoming().community_id == existing().community_id
+          && incoming().joined_at == existing().joined_at
+          && incoming().diff(existing()).affectedKeys().hasOnly(['membership_status', 'location_sharing_enabled', 'community_name']);
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(communityId);
+      }
+    }
+
+    match /communities/{communityId} {
+      allow get: if isSignedIn() && isValidId(communityId) && request.auth.uid in existing().member_ids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.member_ids;
+      allow create: if isVerifiedUser()
+        && isValidId(communityId)
+        && isValidCommunity(incoming(), communityId)
+        && incoming().created_by == request.auth.uid
+        && request.auth.uid in incoming().member_ids
+        && incoming().member_ids.size() == 1
+        && incoming().created_at == request.time
+        && existsAfter(/databases/$(database)/documents/inviteCodes/$(incoming().invite_code));
+      allow update: if isVerifiedUser()
+        && isValidId(communityId)
+        && isValidCommunity(incoming(), communityId)
+        && incoming().community_id == existing().community_id
+        && incoming().created_by == existing().created_by
+        && incoming().invite_code == existing().invite_code
+        && incoming().created_at == existing().created_at
+        && (
+          // Action: Join group (current user adds only themselves)
+          (
+            !(request.auth.uid in existing().member_ids)
+            && request.auth.uid in incoming().member_ids
+            && incoming().member_ids.size() == existing().member_ids.size() + 1
+            && incoming().member_ids.hasAll(existing().member_ids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['member_ids'])
+          ) ||
+          // Action: Leave group (current user removes only themselves)
+          (
+            request.auth.uid in existing().member_ids
+            && !(request.auth.uid in incoming().member_ids)
+            && existing().member_ids.size() == incoming().member_ids.size() + 1
+            && existing().member_ids.hasAll(incoming().member_ids)
+            && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['member_ids'])
+          ) ||
+          // Action: Creator renames community
+          (
+            existing().created_by == request.auth.uid
+            && incoming().member_ids == existing().member_ids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['community_name'])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(communityId) && existing().created_by == request.auth.uid && existing().member_ids.size() <= 1;
+
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(communityId) && isValidId(memberId)
+          && (isOwner(memberId) || isCommunityMember(communityId));
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isOwner(memberId)
+          && isValidId(communityId)
+          && isValidId(memberId)
+          && isValidCommunityMember(incoming(), communityId, memberId)
+          && existsAfter(/databases/$(database)/documents/communities/$(communityId))
+          && memberId in getAfter(/databases/$(database)/documents/communities/$(communityId)).data.member_ids
+          && incoming().joined_at == request.time
+          && incoming().updated_at == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(memberId)/memberships/$(communityId))
+          && getAfter(/databases/$(database)/documents/users/$(memberId)/memberships/$(communityId)).data.community_id == communityId
+          && getAfter(/databases/$(database)/documents/users/$(memberId)/memberships/$(communityId)).data.membership_status == 'active'
+          && getAfter(/databases/$(database)/documents/users/$(memberId)/memberships/$(communityId)).data.location_sharing_enabled == incoming().location_sharing_enabled;
+        allow update: if isVerifiedUser()
+          && isOwner(memberId)
+          && isValidId(communityId)
+          && isValidId(memberId)
+          && isValidCommunityMember(incoming(), communityId, memberId)
+          && exists(/databases/$(database)/documents/communities/$(communityId))
+          && memberId in get(/databases/$(database)/documents/communities/$(communityId)).data.member_ids
+          && incoming().community_id == existing().community_id
+          && incoming().user_id == existing().user_id
+          && incoming().role == existing().role
+          && incoming().joined_at == existing().joined_at
+          && incoming().updated_at == request.time
+          && getAfter(/databases/$(database)/documents/users/$(memberId)/memberships/$(communityId)).data.membership_status == incoming().membership_status
+          && getAfter(/databases/$(database)/documents/users/$(memberId)/memberships/$(communityId)).data.location_sharing_enabled == incoming().location_sharing_enabled
+          && (incoming().membership_status == 'active'
+            && incoming().location_sharing_enabled == true
+            || !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(memberId)))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['location_sharing_enabled', 'membership_status', 'member_name', 'member_city', 'updated_at']);
+        allow delete: if isVerifiedUser()
+          && isOwner(memberId)
+          && isValidId(communityId)
+          && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(memberId));
+      }
+
+      match /sharedLocations/{userId} {
+        allow get: if isVerifiedUser()
+          && isValidId(communityId)
+          && isValidId(userId)
+          && (isOwner(userId) || (
+            isCommunityMember(communityId)
+            && existing().community_id == communityId
+            && existing().user_id == userId
+            && existing().sharing_status == 'active'
+          ));
+        allow list: if isVerifiedUser()
+          && isCommunityMember(communityId)
+          && resource.data.sharing_status == 'active';
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(communityId)
+          && isValidId(userId)
+          && isValidCommunitySharedLocation(incoming(), communityId, userId)
+          && isActiveCommunityMember(communityId, userId)
+          && get(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.location_sharing_enabled == true;
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(communityId)
+          && isValidId(userId)
+          && isValidCommunitySharedLocation(incoming(), communityId, userId)
+          && incoming().community_id == existing().community_id
+          && incoming().user_id == existing().user_id
+          && isActiveCommunityMember(communityId, userId)
+          && get(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.location_sharing_enabled == true;
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(communityId);
+      }
+    }
+
+    match /inviteCodes/{inviteCode} {
+      allow get: if isSignedIn() && isValidInviteCode(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidInviteCode(inviteCode)
+        && isValidInviteCodeDoc(incoming(), inviteCode)
+        && incoming().created_by == request.auth.uid
+        && incoming().created_at == request.time
+        && existsAfter(/databases/$(database)/documents/communities/$(incoming().community_id));
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidInviteCode(inviteCode) && existing().created_by == request.auth.uid;
+    }
+
+    match /locations/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+      allow list: if isVerifiedUser() && resource.data.user_id == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserLocation(incoming(), userId)
+        && incoming().timestamp == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserLocation(incoming(), userId)
+        && incoming().user_id == existing().user_id
+        && incoming().timestamp == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'latitude', 'longitude', 'sharing_status', 'authorized_viewer_ids', 'timestamp']);
+      allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+    }
+
+    // Environmental telemetry is server-written via Admin SDK; clients have read-only access when verified.
+    match /airQuality/{locationId} {
+      allow get: if isVerifiedUser() && isValidId(locationId);
+      allow list: if isVerifiedUser() && resource.data.location_id is string;
+      allow create, update, delete: if false;
+
+      match /snapshots/{snapshotId} {
+        allow get: if isVerifiedUser() && isValidId(locationId) && isValidId(snapshotId);
+        allow list: if isVerifiedUser()
+          && isValidId(locationId)
+          && resource.data.location_id == locationId;
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && existing().user_id == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && incoming().user_id == request.auth.uid
+        && incoming().timestamp == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(notificationId)
+        && existing().user_id == request.auth.uid
+        && isValidNotification(incoming(), notificationId)
+        && incoming().notification_id == existing().notification_id
+        && incoming().user_id == existing().user_id
+        && incoming().notification_type == existing().notification_type
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().timestamp == existing().timestamp
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read_status']);
+      allow delete: if isVerifiedUser() && isValidId(notificationId) && existing().user_id == request.auth.uid;
+    }
+
+    match /communityReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && request.auth.uid in existing().visible_to_uids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.visible_to_uids;
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidCommunityReport(incoming(), reportId)
+        && incoming().author_id == request.auth.uid
+        && request.auth.uid in incoming().visible_to_uids
+        && incoming().timestamp == request.time
+        && isCommunityMember(incoming().community_id)
+        && incoming().visible_to_uids == get(/databases/$(database)/documents/communities/$(incoming().community_id)).data.member_ids;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(reportId) && existing().author_id == request.auth.uid;
+    }
+  }
+}
