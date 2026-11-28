@@ -9,7 +9,7 @@ import {
   resendVerificationEmail,
   signInWithGoogle,
 } from '../services/authService';
-import { validatePasswordStrength } from '../utils/aqiCalculator';
+import { validatePasswordStrength } from '../utils/passwordValidator';
 import {
   INDIA_STATES_AND_UTS,
   getDistrictsForState,

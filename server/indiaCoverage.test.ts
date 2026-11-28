@@ -53,7 +53,7 @@ describe('India-Wide Geographic Coverage Expansion & Validation', () => {
 
   beforeAll(async () => {
     const app = createApiApp({
-      authMiddleware: async (req, res, next) => {
+      authMiddleware: async (req, _res, next) => {
         (req as any).user = { uid: 'test_geo_user', emailVerified: true };
         next();
       },

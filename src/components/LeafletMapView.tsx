@@ -95,7 +95,6 @@ interface LeafletMapViewProps {
 }
 
 export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
-  userCoords,
   currentUserPosition,
   userName,
   memberLocations,

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   INDIA_STATES,
-  INDIA_DISTRICTS,
   getStates,
   getDistrictsForState,
   getDistrictCoordinates,

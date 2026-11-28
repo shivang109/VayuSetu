@@ -61,7 +61,6 @@ import {
   VisibilityConditions,
 } from './types/domain';
 import { getCityCoordinates } from './utils/aqiCalculator';
-import { findDistrictByName } from './data/indiaDistricts';
 import type { RouteGpsCoordinates } from './utils/navigationRouteOrigin';
 import { getUnseenCommunityReports } from './utils/communityReportAlerts';
 import type { CommunityReportAlertSession } from './utils/communityReportAlerts';

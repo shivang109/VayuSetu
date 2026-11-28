@@ -9,7 +9,6 @@ import {
   Plus,
   Send,
   Shield,
-  Trash2,
   UserMinus,
   UserPlus,
   Users,
