@@ -4,17 +4,25 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { auth, db } from '../firebase/config';
 import { handleFirestoreError, OperationType } from '../firebase/errors';
 import {
   Community,
   CommunityMember,
+  GroupAlert,
+  GroupAlertCategory,
+  GroupAlertSeverity,
   CommunityPollutionReport,
   UserMembership,
 } from '../types/domain';
@@ -29,14 +37,14 @@ function generateInviteCode(): string {
   }
   return out;
 }
-
 function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function subscribeToUserCommunities(
   userId: string,
-  onUpdate: (communities: Community[]) => void
+  onUpdate: (communities: Community[]) => void,
+  onError?: (error: unknown) => void
 ): () => void {
   const q = query(
     collection(db, 'communities'),
@@ -48,7 +56,38 @@ export function subscribeToUserCommunities(
       onUpdate(snap.docs.map((d) => d.data() as Community));
     },
     (error) => {
+      onError?.(error);
       handleFirestoreError(error, OperationType.LIST, 'communities');
+    }
+  );
+}
+
+export function subscribeToGroupAlerts(
+  communityId: string,
+  onUpdate: (alerts: GroupAlert[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const alertsQuery = query(
+    collection(db, 'communities', communityId, 'groupNotifications'),
+    orderBy('timestamp', 'desc'),
+    limit(50)
+  );
+  return onSnapshot(
+    alertsQuery,
+    (snap) => {
+      onUpdate(
+        snap.docs.map(
+          (item) => ({ ...item.data(), notification_id: item.id }) as GroupAlert
+        )
+      );
+    },
+    (error) => {
+      onError?.(error);
+      handleFirestoreError(
+        error,
+        OperationType.LIST,
+        `communities/${communityId}/groupNotifications`
+      );
     }
   );
 }
@@ -97,7 +136,7 @@ export async function createPrivateCommunity(params: {
   userId: string;
   userName: string;
   userCity: string;
-}): Promise<{ communityId: string; inviteCode: string }> {
+}): Promise<{ communityId: string; communityName: string; inviteCode: string }> {
   const cleanName = params.communityName.trim().slice(0, BLUEPRINT_LIMITS.COMMUNITY_NAME_MAX);
   if (cleanName.length < BLUEPRINT_LIMITS.COMMUNITY_NAME_MIN) {
     throw new Error('Group name must be at least 2 characters.');
@@ -150,7 +189,7 @@ export async function createPrivateCommunity(params: {
     });
 
     await batch.commit();
-    return { communityId, inviteCode };
+    return { communityId, communityName: cleanName, inviteCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `communities/${communityId}`);
   }
@@ -243,6 +282,187 @@ export async function fetchCommunityMembers(community: Community): Promise<Commu
       .map((s) => s.data() as CommunityMember);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `communities/${community.community_id}/members`);
+  }
+}
+
+export async function renameCommunity(
+  communityId: string,
+  communityName: string
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user?.emailVerified) {
+    throw new Error('Sign in with a verified account to rename this group.');
+  }
+  const cleanName = communityName.trim().slice(0, BLUEPRINT_LIMITS.COMMUNITY_NAME_MAX);
+  if (cleanName.length < BLUEPRINT_LIMITS.COMMUNITY_NAME_MIN) {
+    throw new Error(
+      `Group name must be between ${BLUEPRINT_LIMITS.COMMUNITY_NAME_MIN} and ${BLUEPRINT_LIMITS.COMMUNITY_NAME_MAX} characters.`
+    );
+  }
+
+  try {
+    await updateDoc(doc(db, 'communities', communityId), {
+      community_name: cleanName,
+    });
+    return cleanName;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `communities/${communityId}`);
+  }
+}
+
+export async function removeCommunityMember(
+  communityId: string,
+  memberId: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user?.emailVerified) {
+    throw new Error('Sign in with a verified account to manage group members.');
+  }
+  if (memberId === user.uid) {
+    throw new Error('Use Leave Group to remove yourself from this group.');
+  }
+
+  const communityRef = doc(db, 'communities', communityId);
+  let communitySnap;
+  try {
+    communitySnap = await getDocFromServer(communityRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `communities/${communityId}`);
+  }
+  if (!communitySnap.exists()) {
+    throw new Error('This group no longer exists.');
+  }
+  const community = communitySnap.data() as Community;
+  if (community.created_by !== user.uid) {
+    throw new Error('Only the group creator can remove another member.');
+  }
+  if (!community.member_ids.includes(memberId)) {
+    throw new Error('That user is not an active member of this group.');
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(communityRef, {
+      member_ids: arrayRemove(memberId),
+    });
+    batch.delete(doc(db, 'communities', communityId, 'sharedLocations', memberId));
+    batch.delete(doc(db, 'communities', communityId, 'members', memberId));
+    batch.delete(doc(db, 'users', memberId, 'memberships', communityId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `communities/${communityId}/members/${memberId}`);
+  }
+}
+
+const GROUP_ALERT_CATEGORIES: readonly GroupAlertCategory[] = [
+  'aqi',
+  'forecast',
+  'pollution',
+  'visibility',
+  'general',
+  'group_alert',
+];
+const GROUP_ALERT_SEVERITIES: readonly GroupAlertSeverity[] = [
+  'info',
+  'moderate',
+  'high',
+  'severe',
+];
+const groupAlertWritesInFlight = new Set<string>();
+
+export async function createGroupAlert(params: {
+  communityId: string;
+  message: string;
+  notificationType: GroupAlertCategory;
+  severity: GroupAlertSeverity;
+}): Promise<{ notificationId: string; groupName: string }> {
+  const user = auth.currentUser;
+  if (!user?.emailVerified) {
+    throw new Error('Sign in with a verified account to post a group alert.');
+  }
+
+  const message = params.message.trim();
+  if (message.length < 3 || message.length > 500) {
+    throw new Error('Group alert message must be between 3 and 500 characters.');
+  }
+  if (!GROUP_ALERT_CATEGORIES.includes(params.notificationType)) {
+    throw new Error('Choose a valid group alert category.');
+  }
+  if (!GROUP_ALERT_SEVERITIES.includes(params.severity)) {
+    throw new Error('Choose a valid group alert severity.');
+  }
+
+  const writeKey = `${user.uid}:${params.communityId}`;
+  if (groupAlertWritesInFlight.has(writeKey)) {
+    throw new Error('A group alert is already being posted. Please wait.');
+  }
+  groupAlertWritesInFlight.add(writeKey);
+
+  const communityRef = doc(db, 'communities', params.communityId);
+  const memberRef = doc(
+    db,
+    'communities',
+    params.communityId,
+    'members',
+    user.uid
+  );
+
+  try {
+    await user.getIdToken(true);
+    const [communitySnap, memberSnap] = await Promise.all([
+      getDocFromServer(communityRef),
+      getDocFromServer(memberRef),
+    ]).catch((error: unknown) => {
+      return handleFirestoreError(
+        error,
+        OperationType.GET,
+        `communities/${params.communityId}`
+      );
+    });
+    if (!communitySnap.exists() || !memberSnap.exists()) {
+      throw new Error('You must be an active member of this group to post alerts.');
+    }
+
+    const community = communitySnap.data() as Community;
+    const member = memberSnap.data() as CommunityMember;
+    if (
+      !Array.isArray(community.member_ids) ||
+      !community.member_ids.includes(user.uid) ||
+      member.user_id !== user.uid ||
+      member.membership_status !== 'active'
+    ) {
+      throw new Error('You must be an active member of this group to post alerts.');
+    }
+
+    const alertRef = doc(
+      collection(db, 'communities', params.communityId, 'groupNotifications')
+    );
+    try {
+      await setDoc(alertRef, {
+        notification_id: alertRef.id,
+        group_id: params.communityId,
+        group_name: community.community_name,
+        sender_id: user.uid,
+        sender_name: member.member_name,
+        message,
+        notification_type: params.notificationType,
+        severity: params.severity,
+        timestamp: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.CREATE,
+        `communities/${params.communityId}/groupNotifications`
+      );
+    }
+
+    return {
+      notificationId: alertRef.id,
+      groupName: community.community_name,
+    };
+  } finally {
+    groupAlertWritesInFlight.delete(writeKey);
   }
 }
 

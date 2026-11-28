@@ -84,17 +84,39 @@ Defined in `firebase-blueprint.json` and enforced by `firestore.rules`:
 - **`airQuality/{locationId}` & `snapshots/{snapshotId}`**: Verified-user read-only (`get`/`list` allowed; client `create`/`update`/`delete` denied). Persisted strictly by the Express backend (`server/snapshotStore.ts`) via Firebase Admin credentials.
 - **`notifications/{notificationId}`**: User-scoped structured alerts with exhaustively validated `precautions` (capped at 5).
 - **`communityReports/{reportId}`**: Group-scoped pollution reports with exhaustively validated `visible_to_uids`.
+- **`communities/{communityId}/groupNotifications/{notificationId}`**: Immutable shared in-app group-alert feed, readable and writable only by active members. These are not push notifications and are not copied to personal inboxes.
 
 ---
 
 ## 3. Environment Variables (`.env.example`)
 
 - **Required**: `VITE_GOOGLE_MAPS_API_KEY`, `GOOGLE_MAPS_API_KEY`, `GEMINI_API_KEY`.
-- **Optional**: `VITE_GOOGLE_MAPS_MAP_ID`, `OPENAQ_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON` / `GOOGLE_APPLICATION_CREDENTIALS` (for server-side snapshot writes outside Cloud Run/App Hosting ADC), and `RATE_LIMIT_*` overrides.
+- **Optional**: `VITE_GOOGLE_MAPS_MAP_ID`, `OPENAQ_API_KEY`, Firebase Admin credentials (`FIREBASE_SERVICE_ACCOUNT_BASE64`, `FIREBASE_SERVICE_ACCOUNT_JSON`, or `GOOGLE_APPLICATION_CREDENTIALS`) for server-side environmental snapshot persistence, and `RATE_LIMIT_*` overrides. Group creation, membership, management, and shared alert feeds use authenticated Firestore clients and do not require Firebase Admin credentials.
 - **Security tuning**: `TRUST_PROXY` (trusted proxy hops; defaults to `1` in production, none otherwise) and `AUTH_CHECK_REVOKED` (default `true`).
 - **Deployment-Only**: `APP_URL`, `NODE_ENV`, `PORT`.
 
 > **API keys:** `VITE_GOOGLE_MAPS_API_KEY` is shipped to browsers, so give it an HTTP-referrer restriction. `GOOGLE_MAPS_API_KEY` is server-only: use a separate key restricted to your server IPs and the Air Quality, Routes, Weather and Geocoding APIs. The server never falls back to the `VITE_` key.
+
+### Firebase Admin setup for server-side environmental snapshots
+
+The server and client use the Firebase project and Firestore database configured in `firebase-applet-config.json`. Group UI operations use authenticated client Firestore requests, with membership, field validation, and permissions enforced by `firestore.rules`; these workflows do not need Admin credentials. Firebase Admin remains optional for server-side environmental snapshot persistence. Admin SDK operations bypass Firestore security rules, so do not expose its credentials or use it to bypass client authorization.
+
+For Render (or another host without Google Cloud Application Default Credentials):
+
+1. In the Firebase/Google Cloud project matching `firebase-applet-config.json`, create or select a service account and grant only the IAM permissions required for the server's Firestore reads and writes. Do not grant Owner/Editor just to make the integration work.
+2. Download its JSON key to a secure location outside the repository. Treat both the JSON and its encoded form as secrets; never commit them, put them in a `VITE_` variable, or send them in chat.
+3. Encode the JSON as a single Base64 value in a secure terminal. On Windows PowerShell, this copies the value to the clipboard without printing it:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\secure\firebase-admin.json')) | Set-Clipboard
+   ```
+
+4. Add `FIREBASE_SERVICE_ACCOUNT_BASE64` to the Render service's environment settings and paste the value directly into that secret field. Set only one of `FIREBASE_SERVICE_ACCOUNT_BASE64` and `FIREBASE_SERVICE_ACCOUNT_JSON`. Alternatively, use the complete JSON in `FIREBASE_SERVICE_ACCOUNT_JSON` if the host preserves the JSON and escaped private-key newlines.
+5. Confirm the service-account `project_id` matches the configured Firebase project and that the configured Firestore database exists. Restart/redeploy the Render service after changing environment settings.
+
+On Google Cloud, Application Default Credentials may instead be provided by the runtime identity or `GOOGLE_APPLICATION_CREDENTIALS`. On a local machine, leave Admin credentials unset unless server-side snapshot persistence is needed; group data continues to use the authenticated Firestore client. No production credential is needed for unit tests; persistence tests must use the local Firestore emulator.
+
+Direct client group-alert writes are protected by strict membership and document rules, immutable records, bounded messages, and UI in-flight guards. Firestore rules do not provide a robust global rate limiter; a determined authenticated member can bypass the UI and post repeatedly. The app does not claim server-side spam protection or push delivery for these shared feed posts.
 
 ---
 
@@ -133,7 +155,7 @@ All `/api/*` endpoints except `/api/health` enforce Firebase ID token verificati
 | `/api/weather/visibility` | `GET` | Verified Bearer | Weather-provider WMO/IMD visibility in meters/km + low-visibility forecast window. |
 | `/api/places/search` | `GET` | Verified Bearer | Normalized, India-scoped geocoding proxy (Google Geocoding v4 / cached Nominatim, max 5 results). |
 | `/api/routes/smog-aware` | `POST` | Verified Bearer | Up to 3 candidate routes, sampled at 3–5 distance-spaced points each (at most 15 air-quality lookups per request), scale-safe `pm25_time_proxy` exposure scoring, and slow-detour guard. Origin and destination must lie inside India / South Asia (`400` otherwise). |
-| `/api/ai/assistant` | `POST` | Verified Bearer | Zero-PII server-grounded Gemini (`gemini-4-hydrogen`) assistant ignoring client-supplied telemetry. |
+| `/api/ai/assistant` | `POST` | Verified Bearer | Zero-PII server-grounded Gemini (`gemini-3.8-flash`) assistant ignoring client-supplied telemetry. |
 | `/api/recommendations` | `POST` | Verified Bearer | Server-fetched telemetry combined with IST window & safety preferences (`ai` or `rules`). |
 | `/api/ai/alert-explain` | `POST` | Verified Bearer | Client sends only `triggerType` + `lat`/`lng`. The server fetches telemetry itself, verifies the alert condition (`422 ALERT_NOT_VERIFIED` if unsupported) and returns a Gemini/rules explanation. |
 | `/api/aqi/stations` | `GET` | Verified Bearer | OpenAQ v3 nearby ground monitoring stations when configured. |

@@ -79,11 +79,13 @@ function AppContent() {
   const [authReady, setAuthReady] = useState(false);
   const [route, setRoute] = useState<AppRoute>('landing');
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'signup'>('signup');
-  const [signupCityHint, setSignupCityHint] = useState<string>('New Delhi');
+  const [signupCityHint, setSignupCityHint] = useState<string | undefined>(undefined);
   const [signupNameHint, setSignupNameHint] = useState<string | undefined>(undefined);
 
   const [profile, setProfile] = useState<CombinedUserProfile | null>(null);
   const [communities, setCommunities] = useState<Community[]>([]);
+  const [communityGroupsReady, setCommunityGroupsReady] = useState(false);
+  const [communityGroupsError, setCommunityGroupsError] = useState<string | null>(null);
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [sharingStateReadyUid, setSharingStateReadyUid] = useState<string | null>(null);
   const [ownLocation, setOwnLocation] = useState<UserLocation | null>(null);
@@ -154,6 +156,8 @@ function AppContent() {
         activeEnvRequestIdRef.current += 1;
         setProfile(null);
         setCommunities([]);
+        setCommunityGroupsReady(false);
+        setCommunityGroupsError(null);
         setMemberships([]);
         setOwnLocation(null);
         setMemberLocations([]);
@@ -192,6 +196,8 @@ function AppContent() {
     let membershipsReady = false;
     let ownLocationReady = false;
     const uid = authUser.uid;
+    setCommunityGroupsReady(false);
+    setCommunityGroupsError(null);
     setSharingStateReadyUid(null);
     if (communityReportAlertSessionRef.current?.userId !== uid) {
       communityReportAlertSessionRef.current = {
@@ -215,8 +221,13 @@ function AppContent() {
     };
     const unsubCommunities = subscribeToUserCommunities(uid, (items) => {
       setCommunities(items);
+      setCommunityGroupsReady(true);
+      setCommunityGroupsError(null);
       communitiesReady = true;
       markSharingStateReady();
+    }, () => {
+      setCommunityGroupsReady(true);
+      setCommunityGroupsError('Unable to load your current group list.');
     });
     const unsubMemberships = subscribeToUserMemberships(uid, (items) => {
       setMemberships(items);
@@ -819,11 +830,17 @@ function AppContent() {
 
       {route === 'assistant' && (
         <AIAssistantView
+          userId={authUser.uid}
+          userName={userName}
+          communities={communities}
+          communitiesReady={communityGroupsReady}
+          communitiesError={communityGroupsError}
           inspectedCoords={{ lat: inspectedLat, lng: inspectedLng }}
           currentReport={currentReport}
           forecast={forecast}
           visibility={visibility}
           userCity={userCity}
+          onNavigate={setRoute}
         />
       )}
 
@@ -841,7 +858,11 @@ function AppContent() {
       )}
 
       {route === 'notifications' && (
-        <NotificationsView notifications={notifications} onNavigate={setRoute} />
+        <NotificationsView
+          notifications={notifications}
+          communities={communities}
+          onNavigate={setRoute}
+        />
       )}
 
       {route === 'profile' && profile && (

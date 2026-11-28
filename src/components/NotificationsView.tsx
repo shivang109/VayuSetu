@@ -1,6 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, CheckCheck, Trash2 } from 'lucide-react';
-import { AppNotification, AppRoute, NotificationType } from '../types/domain';
+import {
+  AppNotification,
+  AppRoute,
+  Community,
+  GroupAlert,
+  NotificationType,
+} from '../types/domain';
+import { subscribeToGroupAlerts } from '../services/communityService';
 import {
   markAllNotificationsRead,
   markNotificationRead,
@@ -10,6 +17,7 @@ import { formatReadingTimestamp } from '../utils/aqiCalculator';
 
 interface NotificationsViewProps {
   notifications: AppNotification[];
+  communities: Community[];
   onNavigate: (route: AppRoute) => void;
 }
 
@@ -21,20 +29,88 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   low_visibility: 'Low Visibility / Fog',
   hotspot_nearby: 'Nearby Hotspot',
   community_report: 'Community Report',
+  group_alert: 'Group Alert',
 };
 
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   notifications,
+  communities,
   onNavigate,
 }) => {
   const [filter, setFilter] = useState<'all' | NotificationType>('all');
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
   const [markAllReadError, setMarkAllReadError] = useState<string | null>(null);
+  const [groupAlerts, setGroupAlerts] = useState<GroupAlert[]>([]);
+  const [groupAlertsLoading, setGroupAlertsLoading] = useState(false);
+  const [groupAlertsError, setGroupAlertsError] = useState<string | null>(null);
+
+  const communityIds = [...new Set(communities.map((community) => community.community_id))].sort();
+  const communityIdsKey = communityIds.join('\u0000');
+
+  useEffect(() => {
+    let active = true;
+    const ids = communityIdsKey ? communityIdsKey.split('\u0000') : [];
+    const recordsByCommunity = new Map<string, GroupAlert[]>();
+    const errorsByCommunity = new Map<string, string>();
+    const pending = new Set(ids);
+
+    setGroupAlerts([]);
+    setGroupAlertsError(null);
+    setGroupAlertsLoading(ids.length > 0);
+
+    if (ids.length === 0) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const publish = () => {
+      if (!active) return;
+      const merged = [...recordsByCommunity.values()]
+        .flat()
+        .sort((left, right) => alertTimestampMillis(right.timestamp) - alertTimestampMillis(left.timestamp))
+        .slice(0, 50);
+      setGroupAlerts(merged);
+      setGroupAlertsLoading(pending.size > 0);
+      setGroupAlertsError(errorsByCommunity.values().next().value || null);
+    };
+
+    const unsubscribers = ids.map((communityId) =>
+      subscribeToGroupAlerts(
+        communityId,
+        (records) => {
+          if (!active) return;
+          recordsByCommunity.set(communityId, records);
+          pending.delete(communityId);
+          errorsByCommunity.delete(communityId);
+          publish();
+        },
+        (error) => {
+          if (!active) return;
+          pending.delete(communityId);
+          errorsByCommunity.set(
+            communityId,
+            error instanceof Error
+              ? error.message
+              : 'Unable to load shared alerts for one or more groups.'
+          );
+          publish();
+        }
+      )
+    );
+
+    return () => {
+      active = false;
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [communityIdsKey]);
 
   const filtered =
     filter === 'all'
       ? notifications
       : notifications.filter((n) => n.notification_type === filter);
+  const filteredGroupAlerts =
+    filter === 'all' || filter === 'group_alert' ? groupAlerts : [];
 
   const unreadCount = notifications.filter((n) => n.read_status === 'unread').length;
 
@@ -57,7 +133,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         <div>
           <h2 className="text-lg font-semibold text-[#302F2C]">Smart Alerts &amp; Notification Center</h2>
           <p className="text-xs text-[#85877F] mt-0.5">
-            {unreadCount} unread alert(s) · Configure thresholds, forecast warnings &amp; fog alerts in{' '}
+            {unreadCount} unread personal alert(s) · Group alerts are shared feed posts, not device notifications. Configure thresholds in{' '}
             <button
               type="button"
               onClick={() => onNavigate('profile')}
@@ -84,6 +160,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           {markAllReadError}
         </p>
       )}
+      {groupAlertsError && (
+        <p role="alert" className="text-sm text-[#B63838]">
+          Some shared group alerts could not be loaded: {groupAlertsError}
+        </p>
+      )}
+      {groupAlertsLoading && (
+        <p className="text-sm text-[#85877F]">Loading shared group alerts…</p>
+      )}
 
       {/* Filter Tabs */}
       <div className="flex flex-wrap gap-1.5 p-1 bg-[#FAF7F0] border border-[#DED7CA] rounded-xl w-fit">
@@ -92,6 +176,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             { id: 'all', label: 'All' },
             { id: 'severe_warning', label: 'Severe' },
             { id: 'high_aqi', label: 'High AQI' },
+            { id: 'group_alert', label: 'Group Alerts' },
             { id: 'pm25_spike', label: 'PM2.5 Spike' },
             { id: 'forecast_warning', label: 'Forecast' },
             { id: 'low_visibility', label: 'Low Visibility' },
@@ -113,12 +198,12 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && filteredGroupAlerts.length === 0 ? (
         <div className="bg-[#FAF7F0] border border-[#DED7CA] rounded-2xl p-10 text-center">
           <Bell className="w-8 h-8 text-[#85877F] mx-auto mb-3" />
           <p className="text-base font-semibold text-[#302F2C] mb-1">No notifications to display</p>
           <p className="text-sm text-[#85877F]">
-            Alerts appear here automatically when live AQI, PM2.5 levels, predicted forecasts, or dense winter fog cross safety thresholds.
+            Personal alerts appear when air-quality thresholds are crossed. Shared group alerts appear here after a member posts to a group feed.
           </p>
         </div>
       ) : (
@@ -234,8 +319,60 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               </div>
             );
           })}
+          {filteredGroupAlerts.map((item) => {
+            const timestamp = alertTimestampDate(item.timestamp);
+            const isSevere = item.severity === 'severe';
+            const isHigh = item.severity === 'high';
+            return (
+              <div
+                key={`group-feed-${item.group_id}-${item.notification_id}`}
+                className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+              >
+                <div className="space-y-2 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#85877F]">
+                    <span
+                      className={`font-semibold ${
+                        isSevere ? 'text-[#B63838]' : isHigh ? 'text-[#C18B4A]' : 'text-[#642D3D]'
+                      }`}
+                    >
+                      Shared Group Alert
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-[#302F2C]">{item.group_name}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{timestamp ? formatReadingTimestamp(timestamp.toISOString()) : 'Timestamp unavailable'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="capitalize">{item.severity} severity</span>
+                  </div>
+                  <h3 className="text-sm font-semibold text-[#302F2C]">
+                    {TYPE_LABELS.group_alert}
+                  </h3>
+                  <p className="text-sm text-[#302F2C] leading-relaxed">{item.message}</p>
+                  <p className="text-xs text-[#85877F]">
+                    Posted by {item.sender_name} · Visible to group members in VayuSetu; not sent to devices.
+                  </p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
   );
 };
+
+function alertTimestampDate(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (value && typeof value === 'object' && 'toDate' in value) {
+    const toDate = value.toDate;
+    if (typeof toDate === 'function') {
+      const result = toDate.call(value);
+      return result instanceof Date && !Number.isNaN(result.getTime()) ? result : null;
+    }
+  }
+  return null;
+}
+
+function alertTimestampMillis(value: unknown): number {
+  return alertTimestampDate(value)?.getTime() ?? 0;
+}

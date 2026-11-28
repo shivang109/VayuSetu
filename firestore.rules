@@ -239,12 +239,16 @@ service cloud.firestore {
           'severity',
           'alert_signature',
           'read_status',
-          'timestamp'
+          'timestamp',
+          'group_id',
+          'group_name',
+          'sender_id',
+          'sender_name'
         ])
         && data.notification_id == notificationId
         && isValidId(data.notification_id)
         && isValidId(data.user_id)
-        && data.notification_type in ['high_aqi', 'severe_warning', 'hotspot_nearby', 'community_report', 'forecast_warning', 'pm25_spike', 'low_visibility']
+        && data.notification_type in ['high_aqi', 'severe_warning', 'hotspot_nearby', 'community_report', 'forecast_warning', 'pm25_spike', 'low_visibility', 'group_alert']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
         && (!('ai_explanation' in data) || (data.ai_explanation is string && data.ai_explanation.size() <= 600))
@@ -257,6 +261,10 @@ service cloud.firestore {
         && (!('precautions' in data) || isValidPrecautionList(data.precautions))
         && (!('severity' in data) || data.severity in ['info', 'moderate', 'high', 'severe'])
         && (!('alert_signature' in data) || (data.alert_signature is string && data.alert_signature.size() <= 120))
+        && (!('group_id' in data) || isValidId(data.group_id))
+        && (!('group_name' in data) || (data.group_name is string && data.group_name.size() <= 80))
+        && (!('sender_id' in data) || isValidId(data.sender_id))
+        && (!('sender_name' in data) || (data.sender_name is string && data.sender_name.size() <= 80))
         && data.read_status in ['unread', 'read']
         && data.timestamp is timestamp;
     }
@@ -277,6 +285,52 @@ service cloud.firestore {
         && data.visible_to_uids.size() >= 1
         && data.timestamp is timestamp;
     }
+
+    function isValidGroupAlert(data, communityId, notificationId) {
+  return data.keys().hasAll([
+      'notification_id',
+      'group_id',
+      'group_name',
+      'sender_id',
+      'sender_name',
+      'message',
+      'notification_type',
+      'severity',
+      'timestamp'
+    ])
+    && data.keys().hasOnly([
+      'notification_id',
+      'group_id',
+      'group_name',
+      'sender_id',
+      'sender_name',
+      'message',
+      'notification_type',
+      'severity',
+      'timestamp'
+    ])
+    && data.notification_id == notificationId
+    && isValidId(data.notification_id)
+    && data.group_id == communityId
+    && isValidId(data.group_id)
+    && data.group_name is string
+    && data.group_name.size() >= 2
+    && data.group_name.size() <= 80
+    && data.group_name == get(/databases/$(database)/documents/communities/$(communityId)).data.community_name
+    && data.sender_id == request.auth.uid
+    && isValidId(data.sender_id)
+    && data.sender_name is string
+    && data.sender_name.size() >= 1
+    && data.sender_name.size() <= 80
+    && data.sender_name == get(/databases/$(database)/documents/communities/$(communityId)/members/$(request.auth.uid)).data.member_name
+    && data.message is string
+    && data.message.size() >= 3
+    && data.message.size() <= 500
+    && data.message.matches('([\\s\\S]*\\S[\\s\\S]*)')
+    && data.notification_type in ['aqi', 'forecast', 'pollution', 'visibility', 'general', 'group_alert']
+    && data.severity in ['info', 'moderate', 'high', 'severe']
+    && data.timestamp is timestamp;
+}
 
     function isActiveCommunityMember(communityId, userId) {
       return exists(/databases/$(database)/documents/communities/$(communityId))
@@ -356,7 +410,17 @@ service cloud.firestore {
           && incoming().community_id == existing().community_id
           && incoming().joined_at == existing().joined_at
           && incoming().diff(existing()).affectedKeys().hasOnly(['membership_status', 'location_sharing_enabled', 'community_name']);
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(communityId);
+        allow delete: if isVerifiedUser()
+          && isValidId(communityId)
+          && existing().community_id == communityId
+          && existsAfter(/databases/$(database)/documents/communities/$(communityId))
+          && !(userId in getAfter(/databases/$(database)/documents/communities/$(communityId)).data.member_ids)
+          && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId))
+          && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(userId))
+          && (
+            isOwner(userId)
+            || getAfter(/databases/$(database)/documents/communities/$(communityId)).data.created_by == request.auth.uid
+          );
       }
     }
 
@@ -396,6 +460,13 @@ service cloud.firestore {
             && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(request.auth.uid))
             && incoming().diff(existing()).affectedKeys().hasOnly(['member_ids'])
           ) ||
+          // Action: Creator removes a member
+          (
+            existing().created_by == request.auth.uid
+            && existing().member_ids.size() == incoming().member_ids.size() + 1
+            && existing().member_ids.hasAll(incoming().member_ids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['member_ids'])
+          ) ||
           // Action: Creator renames community
           (
             existing().created_by == request.auth.uid
@@ -404,6 +475,16 @@ service cloud.firestore {
           )
         );
       allow delete: if isVerifiedUser() && isValidId(communityId) && existing().created_by == request.auth.uid && existing().member_ids.size() <= 1;
+
+      match /groupNotifications/{notificationId} {
+        allow get, list: if isCommunityMember(communityId);
+        allow create: if isCommunityMember(communityId)
+          && isValidId(communityId)
+          && isValidId(notificationId)
+          && isValidGroupAlert(incoming(), communityId, notificationId)
+          && incoming().timestamp == request.time;
+        allow update, delete: if false;
+      }
 
       match /members/{memberId} {
         allow get: if isSignedIn() && isValidId(communityId) && isValidId(memberId)
@@ -441,8 +522,12 @@ service cloud.firestore {
             || !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(memberId)))
           && incoming().diff(existing()).affectedKeys().hasOnly(['location_sharing_enabled', 'membership_status', 'member_name', 'member_city', 'updated_at']);
         allow delete: if isVerifiedUser()
-          && isOwner(memberId)
           && isValidId(communityId)
+          && isValidId(memberId)
+          && existsAfter(/databases/$(database)/documents/communities/$(communityId))
+          && !(memberId in getAfter(/databases/$(database)/documents/communities/$(communityId)).data.member_ids)
+          && (isOwner(memberId)
+            || get(/databases/$(database)/documents/communities/$(communityId)).data.created_by == request.auth.uid)
           && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/sharedLocations/$(memberId));
       }
 
@@ -475,7 +560,18 @@ service cloud.firestore {
           && incoming().user_id == existing().user_id
           && isActiveCommunityMember(communityId, userId)
           && get(/databases/$(database)/documents/communities/$(communityId)/members/$(userId)).data.location_sharing_enabled == true;
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(communityId);
+        allow delete: if isVerifiedUser()
+          && isValidId(communityId)
+          && isValidId(userId)
+          && (
+            isOwner(userId)
+            || (
+              get(/databases/$(database)/documents/communities/$(communityId)).data.created_by == request.auth.uid
+              && userId in get(/databases/$(database)/documents/communities/$(communityId)).data.member_ids
+              && !(userId in getAfter(/databases/$(database)/documents/communities/$(communityId)).data.member_ids)
+              && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(userId))
+            )
+          );
       }
     }
 

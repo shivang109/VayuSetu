@@ -35,9 +35,66 @@ export const INDIA_STATES = [
   'West Bengal'
 ] as const;
 
-export type IndianStateName = typeof INDIA_STATES[number];
+export const INDIA_UNION_TERRITORIES = [
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Jammu and Kashmir',
+  'Ladakh',
+  'Lakshadweep',
+  'Puducherry'
+] as const;
 
-export const INDIA_DISTRICTS: Record<IndianStateName, readonly DistrictInfo[]> = {
+export const INDIA_STATES_AND_UTS = [
+  'Andaman and Nicobar Islands',
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chandigarh',
+  'Chhattisgarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jammu and Kashmir',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Ladakh',
+  'Lakshadweep',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Puducherry',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal'
+] as const;
+
+export type IndianStateName = typeof INDIA_STATES[number];
+export type IndianUnionTerritoryName = typeof INDIA_UNION_TERRITORIES[number];
+export type IndianRegionName = typeof INDIA_STATES_AND_UTS[number];
+
+export const INDIA_DISTRICTS: Record<IndianRegionName, readonly DistrictInfo[]> = {
+  'Andaman and Nicobar Islands': [
+    { name: 'Nicobar', lat: 7, lng: 93.8 },
+    { name: 'North and Middle Andaman', lat: 12.6, lng: 92.86 },
+    { name: 'South Andaman', lat: 11.62, lng: 92.73 },
+  ],
   'Andhra Pradesh': [
     { name: 'Alluri Sitharama Raju', lat: 17.98, lng: 82.02 },
     { name: 'Anakapalli', lat: 17.68, lng: 83 },
@@ -171,6 +228,9 @@ export const INDIA_DISTRICTS: Record<IndianStateName, readonly DistrictInfo[]> =
     { name: 'Vaishali', lat: 25.68, lng: 85.22 },
     { name: 'West Champaran', lat: 27.16, lng: 84.46 },
   ],
+  'Chandigarh': [
+    { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
+  ],
   'Chhattisgarh': [
     { name: 'Balod', lat: 20.73, lng: 81.2 },
     { name: 'Baloda Bazar', lat: 21.66, lng: 82.16 },
@@ -205,6 +265,24 @@ export const INDIA_DISTRICTS: Record<IndianStateName, readonly DistrictInfo[]> =
     { name: 'Sukma', lat: 18.4, lng: 81.67 },
     { name: 'Surajpur', lat: 23.14, lng: 82.87 },
     { name: 'Surguja', lat: 23.12, lng: 83.2 },
+  ],
+  'Dadra and Nagar Haveli and Daman and Diu': [
+    { name: 'Dadra and Nagar Haveli', lat: 20.27, lng: 73.01 },
+    { name: 'Daman', lat: 20.4, lng: 72.83 },
+    { name: 'Diu', lat: 20.71, lng: 70.98 },
+  ],
+  'Delhi': [
+    { name: 'Central Delhi', lat: 28.64, lng: 77.22 },
+    { name: 'East Delhi', lat: 28.63, lng: 77.3 },
+    { name: 'New Delhi', lat: 28.61, lng: 77.21 },
+    { name: 'North Delhi', lat: 28.72, lng: 77.16 },
+    { name: 'North East Delhi', lat: 28.7, lng: 77.27 },
+    { name: 'North West Delhi', lat: 28.73, lng: 77.08 },
+    { name: 'Shahdara', lat: 28.67, lng: 77.29 },
+    { name: 'South Delhi', lat: 28.52, lng: 77.21 },
+    { name: 'South East Delhi', lat: 28.55, lng: 77.28 },
+    { name: 'South West Delhi', lat: 28.57, lng: 76.99 },
+    { name: 'West Delhi', lat: 28.66, lng: 77.12 },
   ],
   'Goa': [
     { name: 'North Goa', lat: 15.55, lng: 73.85 },
@@ -283,6 +361,28 @@ export const INDIA_DISTRICTS: Record<IndianStateName, readonly DistrictInfo[]> =
     { name: 'Solan', lat: 30.9, lng: 77.1 },
     { name: 'Una', lat: 31.47, lng: 76.27 },
   ],
+  'Jammu and Kashmir': [
+    { name: 'Anantnag', lat: 33.73, lng: 75.15 },
+    { name: 'Bandipora', lat: 34.42, lng: 74.65 },
+    { name: 'Baramulla', lat: 34.2, lng: 74.35 },
+    { name: 'Budgam', lat: 34.02, lng: 74.72 },
+    { name: 'Doda', lat: 33.15, lng: 75.55 },
+    { name: 'Ganderbal', lat: 34.23, lng: 74.78 },
+    { name: 'Jammu', lat: 32.73, lng: 74.86 },
+    { name: 'Kathua', lat: 32.37, lng: 75.52 },
+    { name: 'Kishtwar', lat: 33.32, lng: 75.77 },
+    { name: 'Kulgam', lat: 33.65, lng: 75.02 },
+    { name: 'Kupwara', lat: 34.53, lng: 74.25 },
+    { name: 'Poonch', lat: 33.77, lng: 74.1 },
+    { name: 'Pulwama', lat: 33.88, lng: 74.92 },
+    { name: 'Rajouri', lat: 33.38, lng: 74.3 },
+    { name: 'Ramban', lat: 33.24, lng: 75.24 },
+    { name: 'Reasi', lat: 33.08, lng: 74.83 },
+    { name: 'Samba', lat: 32.56, lng: 75.12 },
+    { name: 'Shopian', lat: 33.72, lng: 74.83 },
+    { name: 'Srinagar', lat: 34.08, lng: 74.8 },
+    { name: 'Udhampur', lat: 32.93, lng: 75.14 },
+  ],
   'Jharkhand': [
     { name: 'Bokaro', lat: 23.67, lng: 86.15 },
     { name: 'Chatra', lat: 24.21, lng: 84.87 },
@@ -357,6 +457,13 @@ export const INDIA_DISTRICTS: Record<IndianStateName, readonly DistrictInfo[]> =
     { name: 'Thiruvananthapuram', lat: 8.52, lng: 76.94 },
     { name: 'Thrissur', lat: 10.53, lng: 76.21 },
     { name: 'Wayanad', lat: 11.69, lng: 76.13 },
+  ],
+  'Ladakh': [
+    { name: 'Kargil', lat: 34.56, lng: 76.13 },
+    { name: 'Leh', lat: 34.15, lng: 77.58 },
+  ],
+  'Lakshadweep': [
+    { name: 'Lakshadweep', lat: 10.57, lng: 72.64 },
   ],
   'Madhya Pradesh': [
     { name: 'Agar Malwa', lat: 23.71, lng: 76.01 },
@@ -546,6 +653,12 @@ export const INDIA_DISTRICTS: Record<IndianStateName, readonly DistrictInfo[]> =
     { name: 'Sambalpur', lat: 21.47, lng: 83.97 },
     { name: 'Subarnapur', lat: 20.84, lng: 83.92 },
     { name: 'Sundargarh', lat: 22.12, lng: 84.04 },
+  ],
+  'Puducherry': [
+    { name: 'Karaikal', lat: 10.93, lng: 79.84 },
+    { name: 'Mahe', lat: 11.7, lng: 75.53 },
+    { name: 'Puducherry', lat: 11.94, lng: 79.81 },
+    { name: 'Yanam', lat: 16.73, lng: 82.22 },
   ],
   'Punjab': [
     { name: 'Amritsar', lat: 31.63, lng: 74.87 },
@@ -840,28 +953,36 @@ export function getStates(): readonly IndianStateName[] {
   return INDIA_STATES;
 }
 
-export function getDistrictsForState(state: string): readonly DistrictInfo[] {
+export function getUnionTerritories(): readonly IndianUnionTerritoryName[] {
+  return INDIA_UNION_TERRITORIES;
+}
+
+export function getStatesAndUTs(): readonly IndianRegionName[] {
+  return INDIA_STATES_AND_UTS;
+}
+
+export function getDistrictsForState(stateOrUT: string): readonly DistrictInfo[] {
   const match = Object.keys(INDIA_DISTRICTS).find(
-    (s) => s.toLowerCase() === state.trim().toLowerCase()
-  ) as IndianStateName | undefined;
+    (s) => s.toLowerCase() === stateOrUT.trim().toLowerCase()
+  ) as IndianRegionName | undefined;
   return match ? INDIA_DISTRICTS[match] : [];
 }
 
-export function getDistrictCoordinates(state: string, district: string): { lat: number; lng: number } | null {
-  const districts = getDistrictsForState(state);
+export function getDistrictCoordinates(stateOrUT: string, district: string): { lat: number; lng: number } | null {
+  const districts = getDistrictsForState(stateOrUT);
   const found = districts.find(
     (d) => d.name.toLowerCase() === district.trim().toLowerCase()
   );
   return found ? { lat: found.lat, lng: found.lng } : null;
 }
 
-export function findDistrictByName(districtName: string): { state: IndianStateName; district: DistrictInfo } | null {
+export function findDistrictByName(districtName: string): { state: IndianRegionName; district: DistrictInfo } | null {
   const query = districtName.trim().toLowerCase();
-  for (const state of INDIA_STATES) {
-    const list = INDIA_DISTRICTS[state];
+  for (const region of INDIA_STATES_AND_UTS) {
+    const list = INDIA_DISTRICTS[region];
     const match = list.find((d) => d.name.toLowerCase() === query);
     if (match) {
-      return { state, district: match };
+      return { state: region, district: match };
     }
   }
   return null;

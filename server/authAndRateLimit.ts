@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { NextFunction, Request, RequestHandler, Response } from 'express';
-import { cert, getApp, getApps, initializeApp, App } from 'firebase-admin/app';
+import { applicationDefault, cert, getApp, getApps, initializeApp, App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { Firestore, getFirestore } from 'firebase-admin/firestore';
 
@@ -41,6 +41,84 @@ function loadFirebaseAppletConfig(): FirebaseAppletConfig {
 const appletConfig = loadFirebaseAppletConfig();
 let adminAppInstance: App | null = null;
 let hasServiceCredentials = false;
+let adminFirestoreConfigurationError: string | null = null;
+
+interface FirebaseServiceAccountJson {
+  project_id?: unknown;
+  client_email?: unknown;
+  private_key?: unknown;
+}
+
+function firebaseAdminConfigurationError(message: string): Error {
+  return Object.assign(new Error(message), {
+    name: 'FirebaseAdminConfigurationError',
+    code: 'app/invalid-credential',
+  });
+}
+
+function parseFirebaseServiceAccount(env: NodeJS.ProcessEnv): {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+} | null {
+  const json = env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  const base64 = env.FIREBASE_SERVICE_ACCOUNT_BASE64?.trim();
+  if (json && base64) {
+    throw firebaseAdminConfigurationError(
+      'Set only one of FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_SERVICE_ACCOUNT_BASE64.'
+    );
+  }
+  if (!json && !base64) return null;
+
+  let credentialJson = json || '';
+  if (base64) {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0) {
+      throw firebaseAdminConfigurationError(
+        'FIREBASE_SERVICE_ACCOUNT_BASE64 must contain a single-line, standard Base64-encoded service-account JSON value.'
+      );
+    }
+    const decoded = Buffer.from(base64, 'base64');
+    if (decoded.toString('base64') !== base64) {
+      throw firebaseAdminConfigurationError(
+        'FIREBASE_SERVICE_ACCOUNT_BASE64 is not valid Base64-encoded service-account JSON.'
+      );
+    }
+    credentialJson = decoded.toString('utf8');
+  }
+
+  let parsed: FirebaseServiceAccountJson;
+  try {
+    parsed = JSON.parse(credentialJson) as FirebaseServiceAccountJson;
+  } catch {
+    throw firebaseAdminConfigurationError(
+      'Firebase Admin service-account configuration is not valid JSON. Provide the original JSON or its Base64 encoding.'
+    );
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw firebaseAdminConfigurationError(
+      'Firebase Admin service-account JSON must be an object containing project_id, client_email, and private_key.'
+    );
+  }
+
+  const projectId = typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '';
+  const clientEmail = typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '';
+  const privateKey = typeof parsed.private_key === 'string'
+    ? parsed.private_key.replace(/\\n/g, '\n').replace(/\r\n/g, '\n').trim()
+    : '';
+  if (!projectId || !clientEmail || !privateKey) {
+    throw firebaseAdminConfigurationError(
+      'Firebase Admin service-account JSON must include project_id, client_email, and private_key.'
+    );
+  }
+  if (projectId !== appletConfig.projectId) {
+    throw firebaseAdminConfigurationError(
+      `Firebase Admin service-account project must match the configured Firebase project "${appletConfig.projectId}".`
+    );
+  }
+
+  return { projectId, clientEmail, privateKey };
+}
 
 function classifyFirebaseInitializationError(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code || '';
@@ -57,49 +135,67 @@ export function getFirebaseAdminApp(): App {
   if (adminAppInstance) return adminAppInstance;
   if (getApps().length > 0) {
     adminAppInstance = getApp();
+    if (
+      hasConfiguredAdminCredentialSource(process.env) &&
+      !adminAppInstance.options.credential
+    ) {
+      throw firebaseAdminConfigurationError(
+        'Firebase Admin was initialized before the configured credentials were loaded. Restart the server so it can initialize with the configured credential source.'
+      );
+    }
+    if (
+      adminAppInstance.options.projectId &&
+      adminAppInstance.options.projectId !== appletConfig.projectId
+    ) {
+      throw firebaseAdminConfigurationError(
+        'The existing Firebase Admin app does not match the configured Firebase project.'
+      );
+    }
+    hasServiceCredentials = Boolean(adminAppInstance.options.credential);
     return adminAppInstance;
   }
 
-  const serviceJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
-  if (serviceJson) {
+  const serviceAccount = parseFirebaseServiceAccount(process.env);
+  if (serviceAccount) {
     try {
-      const parsedCred = JSON.parse(serviceJson);
-      const serviceProjectId =
-        typeof parsedCred.project_id === 'string' ? parsedCred.project_id.trim() : '';
-      if (serviceProjectId && serviceProjectId !== appletConfig.projectId) {
-        throw Object.assign(
-          new Error(
-            `Firebase Admin service-account project "${serviceProjectId}" does not match client project "${appletConfig.projectId}".`
-          ),
-          { code: 'auth/invalid-project-id' }
-        );
-      }
       adminAppInstance = initializeApp({
-        credential: cert(parsedCred),
-        projectId: parsedCred.project_id || appletConfig.projectId,
+        credential: cert(serviceAccount),
+        projectId: serviceAccount.projectId,
       });
       hasServiceCredentials = true;
       return adminAppInstance;
-    } catch (err) {
-      if ((err as { code?: string })?.code === 'auth/invalid-project-id') {
-        console.error(
-          'Firebase Admin project mismatch:',
-          err instanceof Error ? err.message : err
-        );
-        throw err;
-      }
-      console.warn('Invalid FIREBASE_SERVICE_ACCOUNT_JSON; falling back to projectId-only Admin initialization.', err);
+    } catch {
+      throw firebaseAdminConfigurationError(
+        'Firebase Admin could not initialize the supplied service account. Verify the key is valid and belongs to the configured Firebase project.'
+      );
     }
   }
 
-  if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
-    hasServiceCredentials = true;
+  if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim() || process.env.K_SERVICE) {
+    try {
+      adminAppInstance = initializeApp({
+        credential: applicationDefault(),
+        projectId: appletConfig.projectId,
+      });
+      hasServiceCredentials = true;
+      return adminAppInstance;
+    } catch {
+      throw firebaseAdminConfigurationError(
+        'Firebase Application Default Credentials could not be initialized. Verify GOOGLE_APPLICATION_CREDENTIALS or the Google Cloud runtime identity.'
+      );
+    }
   }
 
-  adminAppInstance = initializeApp({
-    projectId: appletConfig.projectId,
-  });
-  return adminAppInstance;
+  try {
+    adminAppInstance = initializeApp({
+      projectId: appletConfig.projectId,
+    });
+    return adminAppInstance;
+  } catch {
+    throw firebaseAdminConfigurationError(
+      'Firebase Admin could not initialize. Verify the configured Firebase project and Admin SDK setup.'
+    );
+  }
 }
 
 let cachedAdminDb: Firestore | null = null;
@@ -111,14 +207,32 @@ export function getAdminFirestore(): Firestore | null {
     cachedAdminDb = appletConfig.firestoreDatabaseId
       ? getFirestore(app, appletConfig.firestoreDatabaseId)
       : getFirestore(app);
+    adminFirestoreConfigurationError = null;
     return cachedAdminDb;
-  } catch {
+  } catch (err) {
+    adminFirestoreConfigurationError =
+      err instanceof Error && err.name === 'FirebaseAdminConfigurationError'
+        ? err.message
+        : 'Firebase Admin could not initialize Firestore. Verify the server credential configuration and Firestore access.';
     return null;
   }
 }
 
 export function hasAdminWriteCredentialsHint(): boolean {
-  return hasServiceCredentials || Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.K_SERVICE);
+  return hasServiceCredentials || hasConfiguredAdminCredentialSource(process.env);
+}
+
+export function getAdminFirestoreConfigurationError(): string | null {
+  return adminFirestoreConfigurationError;
+}
+
+function hasConfiguredAdminCredentialSource(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() ||
+    env.FIREBASE_SERVICE_ACCOUNT_BASE64?.trim() ||
+    env.GOOGLE_APPLICATION_CREDENTIALS?.trim() ||
+    env.K_SERVICE
+  );
 }
 
 /**
@@ -215,7 +329,7 @@ export function createAuthMiddleware(
     } catch (err) {
       const errCode = (err as { code?: string } | null)?.code;
       if (classifyFirebaseInitializationError(err)) {
-        console.error('Firebase Admin verification configuration unavailable:', err);
+        console.error('Firebase Admin verification configuration unavailable.');
         res.status(503).json({
           error: 'Authentication service is temporarily unavailable. Please retry.',
           code: 'AUTH_SERVICE_UNAVAILABLE',

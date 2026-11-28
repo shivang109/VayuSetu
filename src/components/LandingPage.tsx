@@ -78,18 +78,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
             <div className="lg:col-span-6 flex flex-col justify-between py-2">
               <div>
                 <p className="text-xs font-medium text-[#642D3D] mb-4">
-                  Delhi NCR · Uttar Pradesh · Northern India
+                  India-Wide Air Intelligence · 28 States &amp; 8 Union Territories
                 </p>
                 <h1
                   className="text-[clamp(2.25rem,4vw,3.5rem)] font-semibold tracking-tight leading-[1.08] text-[#302F2C] mb-5"
                   style={{ textWrap: 'balance' }}
                 >
-                  Clear air intelligence and trusted family coordination during winter smog.
+                  Clear air intelligence and trusted family coordination across India.
                 </h1>
                 <p className="text-base text-[#85877F] leading-relaxed max-w-[54ch] mb-8">
-                  VayuSetu pairs real-time air quality measurements and regional pollution heatmaps
+                  VayuSetu pairs real-time air quality measurements and nationwide pollution heatmaps
                   with strictly permission-based family safety groups—so households can monitor
-                  hazardous particulate pockets and coordinate safely across Northern India.
+                  hazardous particulate pockets and coordinate safely across all Indian states and districts.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-4">
@@ -125,7 +125,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
                 {!heroImgFailed ? (
                   <img
                     src="/src/assets/images/hero_delhi_smog_horizon_1794950389131.jpg"
-                    alt="Modern courtyard balcony in New Delhi overlooking winter morning haze"
+                    alt="Atmospheric landscape overlooking morning haze across India"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
                     className="w-full h-full object-cover"
@@ -134,7 +134,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
                   <div className="w-full h-full min-h-[340px] bg-gradient-to-br from-[#FAF7F0] to-[#A3B1A0]/30 flex flex-col items-center justify-center p-8 text-center">
                     <Wind className="w-10 h-10 text-[#642D3D] mb-3" />
                     <p className="text-sm font-medium text-[#302F2C]">
-                      Northern India Winter Air Quality &amp; Family Protection
+                      India-Wide Air Quality Telemetry &amp; Family Protection
                     </p>
                   </div>
                 )}
@@ -181,9 +181,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
             </div>
             <div className="lg:col-span-7 space-y-4 text-base text-[#85877F] leading-relaxed">
               <p>
-                Every November through January, thermal inversions, vehicular emissions, and
-                agricultural burning trap dense fine particulate matter (PM2.5 and PM10) across
-                Delhi NCR, Noida, Ghaziabad, Gurugram, Faridabad, Lucknow, and Kanpur.
+                Across Indian cities and rural districts alike, seasonal weather shifts, vehicular emissions,
+                industrial concentration, and biomass burning trap dense particulate matter (PM2.5 and PM10)
+                affecting millions of families.
               </p>
               <p>
                 VayuSetu brings verified station data, live air quality heatmaps, and private
@@ -210,7 +210,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
                 {!sensorImgFailed ? (
                   <img
                     src="/src/assets/images/feature_air_sensor_map_1794950389937.jpg"
-                    alt="Portable air quality monitor alongside regional Northern India route map"
+                    alt="Portable air quality monitor alongside regional route map"
                     referrerPolicy="no-referrer"
                     onError={() => setSensorImgFailed(true)}
                     className="w-full h-full object-cover"
@@ -230,7 +230,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
                     Geographic Smog Heatmaps &amp; Point Inspection
                   </h3>
                   <p className="text-sm text-[#85877F] leading-relaxed">
-                    Inspect live air quality at any coordinate across Northern India, overlay
+                    Inspect live air quality at any coordinate across India, overlay
                     regional CPCB and Universal AQI heatmap tiles, and view family members who
                     have explicitly enabled location sharing.
                   </p>
@@ -244,7 +244,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
                   {!avenueImgFailed ? (
                     <img
                       src="/src/assets/images/feature_winter_avenue_1794950390459.jpg"
-                      alt="Misty winter morning avenue in Delhi NCR"
+                      alt="Morning avenue with seasonal atmospheric haze"
                       referrerPolicy="no-referrer"
                       onError={() => setAvenueImgFailed(true)}
                       className="w-full h-full object-cover"
@@ -299,10 +299,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
             <div className="bg-[#FAF7F0] border border-[#DED7CA] rounded-2xl p-6">
               <p className="text-sm font-mono font-medium text-[#642D3D] mb-3">01.</p>
               <h3 className="text-lg font-semibold text-[#302F2C] mb-2">
-                Set Your Home City &amp; Alert Threshold
+                Set Your State, District &amp; Alert Threshold
               </h3>
               <p className="text-sm text-[#85877F] leading-relaxed">
-                Register with Google or email, choose your city in Delhi NCR or Uttar Pradesh,
+                Register with Google or email, choose your state and district anywhere in India,
                 and define the AQI level at which you want high-pollution warnings.
               </p>
             </div>
@@ -334,14 +334,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateAuth }) => {
           <div className="bg-[#FAF7F0] border border-[#DED7CA] rounded-2xl p-8 md:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div>
               <p className="text-xs font-medium text-[#66836B] mb-2">
-                Active Coverage · Delhi NCR &amp; Uttar Pradesh
+                Pan-India Telemetry Coverage · 28 States &amp; 8 Union Territories
               </p>
               <h2 className="text-2xl font-semibold text-[#302F2C] mb-2">
                 Ready to check current air conditions around your family?
               </h2>
               <p className="text-sm text-[#85877F] max-w-[58ch]">
-                Supports Delhi NCR, Noida, Gurugram, Ghaziabad, Faridabad, Lucknow, Kanpur, and
-                interactive coordinate-level air quality inspection across India.
+                Supports continuous telemetry across Northern, Southern, Western, Eastern, and Central India,
+                with coordinate-level air quality inspection everywhere in the country.
               </p>
             </div>
             <div className="flex items-center gap-3 shrink-0">

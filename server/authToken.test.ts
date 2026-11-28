@@ -7,9 +7,9 @@ const fakes = vi.hoisted(() => ({
 
 vi.mock('firebase-admin/app', () => ({
   cert: vi.fn(),
-  getApp: vi.fn(() => ({})),
-  getApps: vi.fn(() => [{}]),
-  initializeApp: vi.fn(() => ({})),
+  getApp: vi.fn(() => ({ options: {} })),
+  getApps: vi.fn(() => [{ options: {} }]),
+  initializeApp: vi.fn(() => ({ options: {} })),
 }));
 vi.mock('firebase-admin/auth', () => ({
   getAuth: () => ({ verifyIdToken: fakes.verifyIdToken }),

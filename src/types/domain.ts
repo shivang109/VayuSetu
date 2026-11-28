@@ -78,6 +78,28 @@ export interface CommunityMember {
   updated_at: unknown;
 }
 
+export type GroupAlertCategory =
+  | 'aqi'
+  | 'forecast'
+  | 'pollution'
+  | 'visibility'
+  | 'general'
+  | 'group_alert';
+
+export type GroupAlertSeverity = 'info' | 'moderate' | 'high' | 'severe';
+
+export interface GroupAlert {
+  notification_id: string;
+  group_id: string;
+  group_name: string;
+  sender_id: string;
+  sender_name: string;
+  message: string;
+  notification_type: GroupAlertCategory;
+  severity: GroupAlertSeverity;
+  timestamp: unknown;
+}
+
 export interface UserLocation {
   user_id: string;
   display_name: string;
@@ -173,7 +195,8 @@ export type NotificationType =
   | 'community_report'
   | 'forecast_warning'
   | 'pm25_spike'
-  | 'low_visibility';
+  | 'low_visibility'
+  | 'group_alert';
 
 export interface AppNotification {
   notification_id: string;
@@ -192,6 +215,10 @@ export interface AppNotification {
   severity?: 'info' | 'moderate' | 'high' | 'severe';
   alert_signature?: string;
   read_status: 'unread' | 'read';
+  group_id?: string;
+  group_name?: string;
+  sender_id?: string;
+  sender_name?: string;
   timestamp: unknown;
 }
 
@@ -414,5 +441,6 @@ export interface AssistantMessage {
   text: string;
   timestamp: string;
   model?: string;
+  actionProposal?: import('../services/aiService').AssistantActionProposal | null;
 }
 

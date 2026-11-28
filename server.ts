@@ -20,6 +20,7 @@ import {
   generatePollutionAssistantReply,
   generateAlertExplanation,
   sanitizePublicAreaLabel,
+  parseAssistantGroupContext,
   validateAlertExplainRequest,
   verifyAlertAgainstServerTelemetry,
 } from './server/aiService';
@@ -388,6 +389,7 @@ export function createApiApp(deps: ApiAppDependencies = {}): Express {
       lat?: unknown;
       lng?: unknown;
       locationHint?: unknown;
+      groups?: unknown;
       // Intentionally ignore any client-supplied `context` environmental telemetry
       context?: unknown;
     };
@@ -446,10 +448,13 @@ export function createApiApp(deps: ApiAppDependencies = {}): Express {
             },
           };
 
+      const userGroups = parseAssistantGroupContext(body?.groups);
+
       const result = await generatePollutionAssistantReply({
         message,
         history,
         context: grounded.snapshot,
+        userGroups,
       });
 
       res.json({
@@ -457,11 +462,27 @@ export function createApiApp(deps: ApiAppDependencies = {}): Express {
         groundedContextSummary: grounded.summary,
       });
     } catch (err) {
+      console.error('[AI Assistant Route Error]:', err);
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const status = (err && typeof err === 'object' && 'status' in err) ? Number((err as Record<string, unknown>).status) : 0;
+      let userFacingError = 'AI Pollution Assistant is temporarily unavailable. Please retry shortly.';
+
+      if (rawMsg.includes('GEMINI_API_KEY')) {
+        userFacingError = 'AI assistant is currently unavailable because GEMINI_API_KEY is not configured on the server. Please set GEMINI_API_KEY in Render environment settings.';
+      } else if (status === 429 || rawMsg.includes('429') || rawMsg.toLowerCase().includes('quota') || rawMsg.toLowerCase().includes('rate limit')) {
+        userFacingError = 'Gemini API quota or rate limit reached. Please wait a moment before asking again.';
+      } else if (status === 503 || status === 504 || rawMsg.includes('503') || rawMsg.includes('504') || rawMsg.toLowerCase().includes('high demand') || rawMsg.toLowerCase().includes('capacity') || rawMsg.toLowerCase().includes('unavailable')) {
+        userFacingError = 'Google Gemini service is experiencing high demand right now. Please retry in a few moments.';
+      } else if (status === 401 || status === 403 || rawMsg.toLowerCase().includes('api key') || rawMsg.toLowerCase().includes('api_key') || rawMsg.toLowerCase().includes('permission denied')) {
+        userFacingError = 'AI assistant authentication failed: Invalid Gemini API key. Please verify server environment variables.';
+      } else if (status === 404 || (rawMsg.toLowerCase().includes('model') && (rawMsg.includes('404') || rawMsg.toLowerCase().includes('not found') || rawMsg.toLowerCase().includes('no longer available')))) {
+        userFacingError = 'Configured Gemini model is unavailable or deprecated. Please verify GEMINI_MODEL.';
+      } else if (rawMsg.includes('AI assistant')) {
+        userFacingError = rawMsg;
+      }
+
       res.status(503).json({
-        error:
-          err instanceof Error && err.message.includes('AI assistant')
-            ? err.message
-            : 'AI Pollution Assistant is temporarily unavailable. Please retry.',
+        error: userFacingError,
         code: 'AI_UNAVAILABLE',
       });
     }

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, Mail, MapPin } from 'lucide-react';
 import {
   loginWithEmail,
   mapAuthErrorMessage,
@@ -9,7 +9,11 @@ import {
   resendVerificationEmail,
   signInWithGoogle,
 } from '../services/authService';
-import { INDIAN_CITIES, validatePasswordStrength } from '../utils/aqiCalculator';
+import { validatePasswordStrength } from '../utils/aqiCalculator';
+import {
+  INDIA_STATES_AND_UTS,
+  getDistrictsForState,
+} from '../data/indiaDistricts';
 
 interface AuthViewProps {
   initialMode: 'login' | 'signup';
@@ -30,11 +34,40 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [city, setCity] = useState('New Delhi');
+  const [selectedState, setSelectedState] = useState<string>('');
+  const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const availableDistricts = useMemo(() => {
+    if (!selectedState) return [];
+    return getDistrictsForState(selectedState);
+  }, [selectedState]);
+
+  const handleStateChange = (newState: string) => {
+    setSelectedState(newState);
+    if (selectedDistrict) {
+      const validDistricts = getDistrictsForState(newState);
+      const isStillValid = validDistricts.some(
+        (d) => d.name.toLowerCase() === selectedDistrict.toLowerCase()
+      );
+      if (!isStillValid) {
+        setSelectedDistrict('');
+      }
+    }
+  };
+
+  const getEffectiveLocationHint = (): string | undefined => {
+    if (selectedDistrict && selectedState) {
+      return `${selectedDistrict}, ${selectedState}`;
+    }
+    if (selectedDistrict) {
+      return selectedDistrict;
+    }
+    return undefined;
+  };
 
   const passwordCheck = validatePasswordStrength(password);
 
@@ -44,7 +77,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setLoading(true);
     try {
       await signInWithGoogle();
-      onAuthenticated(city);
+      onAuthenticated(getEffectiveLocationHint());
     } catch (err) {
       setError(mapAuthErrorMessage(err));
     } finally {
@@ -73,7 +106,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       if (mode === 'signup') {
         await registerWithEmail(fullName, email, password);
         setInfoMsg('Account created. Please check your inbox to verify your email address.');
-        onAuthenticated(city, fullName);
+        onAuthenticated(getEffectiveLocationHint(), fullName);
       } else {
         await loginWithEmail(email, password);
         onAuthenticated();
@@ -108,7 +141,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     try {
       const updated = await refreshAuthUser(pendingVerificationUser);
       if (updated.emailVerified) {
-        onAuthenticated(city, fullName || updated.displayName || undefined);
+        onAuthenticated(getEffectiveLocationHint(), fullName || updated.displayName || undefined);
       } else {
         setError('Email is not verified yet. Please click the verification link in your inbox first.');
       }
@@ -296,22 +329,55 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     className="w-full px-3.5 py-2.5 rounded-lg bg-[#F1E8D8]/60 border border-[#DED7CA] text-sm text-[#302F2C] placeholder:text-[#85877F]/70 focus:outline-none focus:border-[#642D3D]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#302F2C] mb-1.5" htmlFor="auth-city">
-                    Primary City
-                  </label>
-                  <select
-                    id="auth-city"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#F1E8D8]/60 border border-[#DED7CA] text-sm text-[#302F2C] focus:outline-none focus:border-[#642D3D]"
-                  >
-                    {INDIAN_CITIES.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#302F2C]">
+                    <MapPin className="w-3.5 h-3.5 text-[#642D3D]" />
+                    <span>Monitoring Location (State &amp; District)</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#85877F] mb-1" htmlFor="auth-state">
+                        State / Union Territory
+                      </label>
+                      <select
+                        id="auth-state"
+                        value={selectedState}
+                        onChange={(e) => handleStateChange(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#F1E8D8]/60 border border-[#DED7CA] text-xs text-[#302F2C] focus:outline-none focus:border-[#642D3D]"
+                      >
+                        <option value="">-- Select State/UT --</option>
+                        {INDIA_STATES_AND_UTS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#85877F] mb-1" htmlFor="auth-district">
+                        District
+                      </label>
+                      <select
+                        id="auth-district"
+                        disabled={!selectedState}
+                        value={selectedDistrict}
+                        onChange={(e) => setSelectedDistrict(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#F1E8D8]/60 border border-[#DED7CA] text-xs text-[#302F2C] focus:outline-none focus:border-[#642D3D] disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <option value="">
+                          {selectedState ? '-- Select District --' : '-- Choose State/UT First --'}
+                        </option>
+                        {availableDistricts.map((d) => (
+                          <option key={d.name} value={d.name}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </>
             )}

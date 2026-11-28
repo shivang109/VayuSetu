@@ -73,7 +73,7 @@ export function normalizeSafetyPrefs(
 
 export async function ensureUserProfileInitialized(
   user: User,
-  defaultCity = 'New Delhi',
+  defaultCity?: string,
   overrideName?: string
 ): Promise<CombinedUserProfile | null> {
   if (!user.emailVerified) {
@@ -90,7 +90,9 @@ export async function ensureUserProfileInitialized(
       const safeName = (overrideName || user.displayName || user.email?.split('@')[0] || 'Resident')
         .trim()
         .slice(0, BLUEPRINT_LIMITS.NAME_MAX);
-      const safeCity = defaultCity.trim().slice(0, BLUEPRINT_LIMITS.CITY_MAX) || 'New Delhi';
+      const safeCity = defaultCity && defaultCity.trim()
+        ? defaultCity.trim().slice(0, BLUEPRINT_LIMITS.CITY_MAX)
+        : 'India';
       const safePhoto = user.photoURL ? user.photoURL.slice(0, BLUEPRINT_LIMITS.PROFILE_IMAGE_MAX) : undefined;
 
       const publicPayload: Record<string, unknown> = {

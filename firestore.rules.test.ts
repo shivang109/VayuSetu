@@ -422,6 +422,56 @@ describe('VayuSetu Firestore Security Rules (Executable Adversarial Suite)', () 
     );
   });
 
+  it('allows a verified user to create a group with their admin membership and list it', async () => {
+    const userC = testEnv.authenticatedContext('user_c', { email_verified: true }).firestore();
+    const batch = writeBatch(userC);
+    batch.set(doc(userC, 'communities', 'grp_new'), {
+      community_id: 'grp_new',
+      community_name: 'New Safety Circle',
+      created_by: 'user_c',
+      invite_code: 'NEWCIR01',
+      member_ids: ['user_c'],
+      created_at: serverTimestamp(),
+    });
+    batch.set(doc(userC, 'inviteCodes', 'NEWCIR01'), {
+      invite_code: 'NEWCIR01',
+      community_id: 'grp_new',
+      community_name: 'New Safety Circle',
+      created_by: 'user_c',
+      created_at: serverTimestamp(),
+    });
+    batch.set(doc(userC, 'communities', 'grp_new', 'members', 'user_c'), {
+      community_id: 'grp_new',
+      user_id: 'user_c',
+      member_name: 'Chitra',
+      member_city: 'New Delhi',
+      role: 'admin',
+      membership_status: 'active',
+      location_sharing_enabled: false,
+      joined_at: serverTimestamp(),
+      updated_at: serverTimestamp(),
+    });
+    batch.set(doc(userC, 'users', 'user_c', 'memberships', 'grp_new'), {
+      community_id: 'grp_new',
+      community_name: 'New Safety Circle',
+      membership_status: 'active',
+      location_sharing_enabled: false,
+      joined_at: serverTimestamp(),
+    });
+
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(userC, 'communities'),
+          where('member_ids', 'array-contains', 'user_c')
+        )
+      )
+    );
+    const nonMember = testEnv.authenticatedContext('user_b', { email_verified: true }).firestore();
+    await assertFails(getDoc(doc(nonMember, 'communities', 'grp_new')));
+  });
+
   it('requires a leaving location owner to remove their share in the same batch', async () => {
     const owner = testEnv.authenticatedContext('user_shared', { email_verified: true }).firestore();
     const viewer = testEnv.authenticatedContext('user_b', { email_verified: true }).firestore();
@@ -443,6 +493,150 @@ describe('VayuSetu Firestore Security Rules (Executable Adversarial Suite)', () 
     await assertSucceeds(completeBatch.commit());
     await assertFails(
       getDoc(doc(viewer, 'communities', 'fam_1', 'sharedLocations', 'user_shared'))
+    );
+  });
+
+  it('lets only the group creator remove a member and cleans paired membership data', async () => {
+    const member = testEnv.authenticatedContext('user_b', { email_verified: true }).firestore();
+    const removedMember = testEnv.authenticatedContext('user_shared', { email_verified: true }).firestore();
+    const creator = testEnv.authenticatedContext('user_a', { email_verified: true }).firestore();
+
+    await assertFails(deleteDoc(doc(member, 'users', 'user_b', 'memberships', 'fam_1')));
+
+    const deniedBatch = writeBatch(member);
+    deniedBatch.update(doc(member, 'communities', 'fam_1'), {
+      member_ids: ['user_a', 'user_b'],
+    });
+    deniedBatch.delete(doc(member, 'communities', 'fam_1', 'members', 'user_shared'));
+    deniedBatch.delete(doc(member, 'users', 'user_shared', 'memberships', 'fam_1'));
+    await assertFails(deniedBatch.commit());
+
+    const removeBatch = writeBatch(creator);
+    removeBatch.update(doc(creator, 'communities', 'fam_1'), {
+      member_ids: ['user_a', 'user_b'],
+    });
+    removeBatch.delete(doc(creator, 'communities', 'fam_1', 'sharedLocations', 'user_shared'));
+    removeBatch.delete(doc(creator, 'communities', 'fam_1', 'members', 'user_shared'));
+    removeBatch.delete(doc(creator, 'users', 'user_shared', 'memberships', 'fam_1'));
+    await assertSucceeds(removeBatch.commit());
+    await assertFails(getDoc(doc(removedMember, 'communities', 'fam_1')));
+  });
+
+  it('allows active group members to post and read immutable shared group alerts', async () => {
+    const userB = testEnv.authenticatedContext('user_b', { email_verified: true }).firestore();
+    const userC = testEnv.authenticatedContext('user_c', { email_verified: true }).firestore();
+    const alertRef = doc(userB, 'communities', 'fam_1', 'groupNotifications', 'alert_1');
+    const alert = {
+      notification_id: 'alert_1',
+      group_id: 'fam_1',
+      group_name: 'Delhi Family Circle',
+      sender_id: 'user_b',
+      sender_name: 'Bharat',
+      message: 'Air quality may worsen this afternoon.',
+      notification_type: 'forecast',
+      severity: 'high',
+      timestamp: serverTimestamp(),
+    };
+
+    await assertSucceeds(setDoc(alertRef, alert));
+    await assertSucceeds(getDoc(alertRef));
+    await assertSucceeds(
+      getDocs(collection(userB, 'communities', 'fam_1', 'groupNotifications'))
+    );
+    await assertFails(
+      getDoc(doc(userC, 'communities', 'fam_1', 'groupNotifications', 'alert_1'))
+    );
+    await assertFails(
+      getDocs(collection(userC, 'communities', 'fam_1', 'groupNotifications'))
+    );
+    await assertFails(
+      updateDoc(alertRef, { message: 'Edited alert message.' })
+    );
+    await assertFails(deleteDoc(alertRef));
+  });
+
+  it('rejects spoofed, malformed, oversized, unverified, or stale group alert writes', async () => {
+    const userB = testEnv.authenticatedContext('user_b', { email_verified: true }).firestore();
+    const userC = testEnv.authenticatedContext('user_c', { email_verified: true }).firestore();
+    const unverified = testEnv.authenticatedContext('user_b', { email_verified: false }).firestore();
+
+    const validAlert = (notificationId: string) => ({
+      notification_id: notificationId,
+      group_id: 'fam_1',
+      group_name: 'Delhi Family Circle',
+      sender_id: 'user_b',
+      sender_name: 'Bharat',
+      message: 'Air quality may worsen this afternoon.',
+      notification_type: 'forecast',
+      severity: 'high',
+      timestamp: serverTimestamp(),
+    });
+
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'spoofed_sender'),
+        { ...validAlert('spoofed_sender'), sender_id: 'user_a' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'spoofed_name'),
+        { ...validAlert('spoofed_name'), sender_name: 'Asha' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'wrong_group_name'),
+        { ...validAlert('wrong_group_name'), group_name: 'Other Group' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'extra_field'),
+        { ...validAlert('extra_field'), recipient_ids: ['user_a', 'user_b'] }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'long_message'),
+        { ...validAlert('long_message'), message: 'x'.repeat(501) }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'bad_category'),
+        { ...validAlert('bad_category'), notification_type: 'push' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'bad_severity'),
+        { ...validAlert('bad_severity'), severity: 'urgent' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'blank_message'),
+        { ...validAlert('blank_message'), message: '   ' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userB, 'communities', 'fam_1', 'groupNotifications', 'bad_timestamp'),
+        { ...validAlert('bad_timestamp'), timestamp: Timestamp.fromMillis(0) }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(userC, 'communities', 'fam_1', 'groupNotifications', 'non_member'),
+        { ...validAlert('non_member'), sender_id: 'user_c', sender_name: 'Chitra' }
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(unverified, 'communities', 'fam_1', 'groupNotifications', 'unverified'),
+        { ...validAlert('unverified'), timestamp: serverTimestamp() }
+      )
     );
   });
 
